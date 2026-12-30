@@ -75,6 +75,41 @@ Alles mit **Noise IK** Ende-zu-Ende-verschluesselt und authentisiert
 [`cloud/krypto.py`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/cloud/krypto.py)
 uebernommen, gegen die offiziellen Noise-Testvektoren geprueft).
 
+## Was der WebDAV-Hoster sieht - und was nicht
+
+Ehrlich gesagt: Deine Daten laufen durch den WebDAV-Server deines
+E-Mail-Anbieters. Das ist nicht "nichts". Der Unterschied zu einer
+Cloud-Fernzugriffs-Loesung liegt darin, **was** er sieht.
+
+**Was der Hoster sieht:**
+
+* Dass ueberhaupt eine Verbindung laeuft (PUT/GET-Zugriffe)
+* Dateinamen (`anfrage_<zufallshex>.json`, `antwort_<zufallshex>.json`)
+* Dateigroessen und Zeitstempel
+* Die IP-Adressen von HA und Handy (Verkehrsmetadaten)
+
+**Was der Hoster nicht sieht (weil Ende-zu-Ende verschluesselt):**
+
+* Was geschaltet wurde oder wer geschaltet hat
+* Welche Entitaeten dein HA ueberhaupt kennt
+* Deine Raumnamen, Geraete, Aliase
+* Deine Pubkeys oder Zustandswerte
+* Den Inhalt von Kamera-Snapshots
+
+**Faire Einordnung im Vergleich:**
+
+* **Nabu Casa**, **Cloudflare Tunnel**, **ngrok**: Betreiber terminiert
+  TLS und sieht Inhalt und Metadaten.
+* **AHPT via WebDAV**: Hoster sieht nur Metadaten (dass, wann, wie
+  gross, woher). Inhalt bleibt bei dir.
+* **WireGuard / Tailscale**: Hoster (wenn ueberhaupt relayed) sieht
+  nur verschluesselte UDP-Pakete, aehnlich AHPT.
+
+Wer bereit ist, einem E-Mail-Anbieter mit seinen E-Mails zu vertrauen,
+kann ihm auch mit AHPT-Metadaten vertrauen -- es ist dieselbe
+Metadaten-Ebene. Wer das nicht moechte, nimmt einen eigenen Webspace
+oder Nextcloud statt eines Gratis-Postfachs.
+
 ## Wie schnell ist das?
 
 Ehrliche Zahlen aus dem Live-Betrieb am 30.12.2026 (echter HA +
