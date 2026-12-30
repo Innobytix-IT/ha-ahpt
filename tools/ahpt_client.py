@@ -152,7 +152,7 @@ def get(datei: str) -> tuple[int, bytes]:
 
 # -------------------------------------------------- Noise-Flow
 
-def hole_antwort(marke: str, timeout: float = 15.0) -> bytes:
+def hole_antwort(marke: str, timeout: float = 45.0) -> bytes:
     """Pollt alle 0.5 s die antwort_*.json, bis sie da ist oder timeout."""
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -166,7 +166,7 @@ def hole_antwort(marke: str, timeout: float = 15.0) -> bytes:
     raise SystemExit(f"Timeout -- keine Antwort nach {timeout} s")
 
 
-def sende_noise(inner_nutzlast: dict, timeout: float = 15.0) -> dict:
+def sende_noise(inner_nutzlast: dict, timeout: float = 45.0) -> dict:
     """Vollstaendiger Noise-IK-Durchgang: PUT, warten, GET, entschluesseln."""
     privat, _ = keypair_laden()
     agent_pub = pubkey_zu_bytes(env("AHPT_AGENT_PUB"))
