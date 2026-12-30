@@ -24,9 +24,17 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -52,6 +60,17 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
     """Config-Flow in zwei Schritten."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Nach der Einrichtung bleibt die Whitelist der einzige Hebel.
+
+        HA erlaubt damit, zur Laufzeit Entities hinzuzufuegen / zu
+        entfernen, ohne das Zugangs-Formular erneut ausfuellen zu
+        muessen.
+        """
+        return AHPTOptionsFlow()
 
     def __init__(self) -> None:
         self._hoster: str | None = None
@@ -160,8 +179,11 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_BENUTZER: benutzer,
                             CONF_PASSWORT: passwort,
                             CONF_PFAD: pfad,
-                            CONF_ENTITIES: [],
                         },
+                        # Entities werden NICHT in data gespeichert,
+                        # sondern in options -- so koennen sie zur
+                        # Laufzeit ohne neues Passwort geaendert werden.
+                        options={CONF_ENTITIES: []},
                     )
 
         # URL-Feld ist IMMER sichtbar. Hoster-Presets befuellen es nur
@@ -184,3 +206,36 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
                 "link": eintrag["link"] or "",
             },
         )
+
+
+class AHPTOptionsFlow(OptionsFlow):
+    """Zur Laufzeit die freigegebenen Entities anpassen.
+
+    Ganz bewusst kein YAML -- die Entity-Whitelist steckt in
+    ConfigEntry.options und laesst sich ueber einen HA-nativen
+    EntitySelector anklicken. So entfaellt die Fehlerquelle
+    `entities` vs. `whitelist` / Tippfehler-Entity-IDs komplett.
+    """
+
+    async def async_step_init(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        aktuell = self.config_entry.options.get(CONF_ENTITIES, [])
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_ENTITIES, default=aktuell): EntitySelector(
+                    EntitySelectorConfig(
+                        # Keine Einschraenkung auf Domains -- jeder
+                        # darf seine Aktoren, Sensoren und Automationen
+                        # selbst freigeben, solange er sie sich bewusst
+                        # anklickt.
+                        multiple=True,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

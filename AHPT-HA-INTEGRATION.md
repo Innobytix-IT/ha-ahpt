@@ -426,12 +426,32 @@ CORS gegen WebDAV das verhindert und ein PHP-Vermittler-Workaround das
   und `cloud/krypto.py` und liest den Config-Ordner der Android-App
   ebenso wie einen eigenen TOML-File. Ideal fuer Skripte, Cron-Jobs,
   Linux-Nutzer.
-* **iOS**: in Phase 1-5 nicht adressiert. Denkbar fuer rein-lesende
-  Faelle: die Kurzbefehle-App kann HTTP + Basic Auth + JSON, damit laesst
-  sich `ha.zustand` im Klartext machen (nicht `ha.dienst`). Fuer Chiffre
-  oder Aktorik braucht iOS eine native App, und dafuer gelten die
-  App-Store-Huerden aus
-  [`cloud3003/`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/tree/main/cloud3003).
+* **iOS**: in Phase 1-5 nicht adressiert, und zwar aus einem konkreten
+  Grund, der im Fahrplan sichtbar sein muss: Die iOS-Kurzbefehle-App
+  kann Standard-HTTP + Basic Auth + JSON, sie kann aber WEDER X25519
+  NOCH ChaCha20-Poly1305 noch eine Noise-State-Machine. Damit ist iOS
+  ueber Kurzbefehle **nur in Phase 1 (Klartext-Lesen) nutzbar**. Ab
+  Phase 2 (Noise IK) und erst recht ab Phase 3 (Aktorik, die Noise IK
+  erzwingt) scheidet die Kurzbefehle-Loesung aus.
+
+  Konsequenz: Fuer iPhone-Nutzer, die ab Phase 2 mehr als Lesen wollen,
+  gibt es drei Wege:
+   1. **Scriptable** (iOS-App): kann JavaScript und WebCrypto, kann die
+      Noise-IK-Implementierung aus `cloud/relay-client.js` ausfuehren.
+      Bastelig, aber funktioniert sofort und braucht keinen App-Store.
+   2. **Eigene iOS-App** nach dem gleichen Baukasten wie
+      [`cloud3003/`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/tree/main/cloud3003)
+      es vorsieht. App-Store-Prozess: ja, aber reale Loesung fuer
+      Normalnutzer.
+   3. **Begleiter mit Android** -- unrealistische Antwort fuer die
+      meisten Familien, deshalb nicht Teil der offiziellen Empfehlung.
+
+  Fuer das MVP heisst das: Phase 1 funktioniert auf iOS aus der Box
+  (Kurzbefehle); ab Phase 2 muss klar kommuniziert werden, dass iOS
+  ohne Scriptable/Native-App zum Lesen zurueckfaellt oder gar nicht
+  mehr geht. Das ist nicht schoen, aber es ist die Realitaet des
+  AHPT-Krypto-Modells auf einer Plattform ohne beliebige
+  Hintergrund-Rechnung.
 
 ## 11. Was NICHT in Scope ist
 

@@ -32,9 +32,10 @@ Weitere Dokumente im Haupt-Repo [`Asymmetric-HTTP-Polling-Tunnel`](https://githu
 
 > **Status dieses Repos: Phase 1 (MVP) -- Lesen im Klartext.**
 > `custom_components/ahpt/` enthaelt die erste lauffaehige Fassung:
-> Zustand einzelner Entities ueber ein WebDAV-Konto abfragen. Schalten,
-> Noise-IK-Verschluesselung, Kamera-Snapshots und App-Clients folgen in
-> den naechsten Phasen -- siehe
+> Zustand einzelner Entities (per HA-eigenem EntitySelector angeklickt,
+> keine YAML-Eintraege noetig) ueber ein WebDAV-Konto abfragen.
+> Schalten, Noise-IK-Verschluesselung, Kamera-Snapshots und
+> App-Clients folgen in den naechsten Phasen -- siehe
 > [`AHPT-HA-INTEGRATION.md` §12](AHPT-HA-INTEGRATION.md#12-fahrplan).
 
 ## Was dieses Projekt ist

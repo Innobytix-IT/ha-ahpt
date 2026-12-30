@@ -33,5 +33,26 @@
     "abort": {
       "already_configured": "Dieser WebDAV-Account mit diesem Pfad ist bereits konfiguriert."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Freigegebene Entities",
+        "description": "Waehle die Entities aus, die ueber AHPT von aussen abgefragt werden duerfen. Alles andere bleibt unerreichbar -- auch wenn ein Client die entity_id kennt.",
+        "data": {
+          "entities": "Freigegebene Entities"
+        }
+      }
+    }
+  },
+  "issues": {
+    "ahpt_auth_fehler": {
+      "title": "AHPT: Zugangsdaten abgelehnt",
+      "description": "Dein WebDAV-Server lehnt die hinterlegten Zugangsdaten ab. Vermutlich hat sich dein Passwort geaendert oder ein App-Passwort ist abgelaufen. Oeffne die Integration und richte sie mit aktuellen Zugangsdaten neu ein.\n\nDetails: {grund}"
+    },
+    "ahpt_netz_ausfall": {
+      "title": "AHPT: WebDAV-Server laenger nicht erreichbar",
+      "description": "Dein WebDAV-Server antwortet seit mehr als 5 Minuten nicht. Die Integration versucht es weiter -- sobald der Server wieder antwortet, verschwindet diese Meldung von selbst.\n\nDetails: {grund}"
+    }
   }
 }

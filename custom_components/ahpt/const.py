@@ -119,8 +119,13 @@ HOSTER: Final[dict[str, dict[str, str]]] = {
     },
 }
 
-# Nachrichten-Konstanten
+# Nachrichten-Konstanten -- SIEHE AHPT-1-Spec.md §4.1.
+# Umschlag-Pflichtfelder: v, marke, teil, teile, krypto, nutzlast.
+# Phase 1 nutzt nur ungestueckelte Nachrichten und krypto="keine".
 VERSION_UMSCHLAG: Final = 1
+KRYPTO_KEINE: Final = "keine"
+MAX_TEILE: Final = 256                         # Spec §8
+
 DIENST_HA: Final = "ha"
 AKTION_ZUSTAND: Final = "zustand"
 # Phase 2: AKTION_DIENST = "dienst"

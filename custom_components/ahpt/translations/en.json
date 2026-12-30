@@ -33,5 +33,26 @@
     "abort": {
       "already_configured": "This WebDAV account with this path is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Allowed entities",
+        "description": "Pick the entities that may be read via AHPT from outside. Everything else stays unreachable -- even if a client knows the entity_id.",
+        "data": {
+          "entities": "Allowed entities"
+        }
+      }
+    }
+  },
+  "issues": {
+    "ahpt_auth_fehler": {
+      "title": "AHPT: credentials rejected",
+      "description": "Your WebDAV server rejects the stored credentials. Your password may have changed, or an app-specific password has expired. Open the integration and set up fresh credentials.\n\nDetails: {grund}"
+    },
+    "ahpt_netz_ausfall": {
+      "title": "AHPT: WebDAV server unreachable for a while",
+      "description": "Your WebDAV server has not responded for more than 5 minutes. The integration keeps trying -- once the server is back, this message disappears on its own.\n\nDetails: {grund}"
+    }
   }
 }

@@ -47,6 +47,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Eine Config-Entry einbinden: WebDAV-Klient, Agent, Task starten."""
     daten = entry.data
+    optionen = entry.options
     session = async_get_clientsession(hass)
     klient = WebDAVKlient(
         session=session,
@@ -56,10 +57,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         passwort=daten[CONF_PASSWORT],
     )
     konfig = AgentKonfig(
-        whitelist=set(daten.get(CONF_ENTITIES, [])),
-        poll_abstand=daten.get(CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD),
+        # Whitelist lebt in options (siehe OptionsFlow), nicht in data.
+        # Fallback auf data nur fuer alte ConfigEntries aus dev-Versionen.
+        whitelist=set(
+            optionen.get(CONF_ENTITIES, daten.get(CONF_ENTITIES, []))
+        ),
+        poll_abstand=optionen.get(
+            CONF_POLL_ABSTAND,
+            daten.get(CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD),
+        ),
     )
-    laeufer = AgentLaeufer(hass, klient, konfig)
+    laeufer = AgentLaeufer(hass, klient, konfig, entry.entry_id)
 
     # Hintergrund-Task im HA-Loop registrieren. HA ruft die Task sauber
     # per CancelledError ab, wenn die Config-Entry entladen wird -- wir
@@ -68,8 +76,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, laeufer.laufe(), name=f"ahpt-agent-{entry.entry_id}"
     )
 
+    # Bei Options-Aenderung die Integration kurz neu laden, damit die
+    # neue Whitelist sofort greift.
+    entry.async_on_unload(entry.add_update_listener(_options_update_listener))
+
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = laeufer
     return True
+
+
+async def _options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """OptionsFlow-Aenderung -> Neuladen, damit der Agent die neue Whitelist zieht."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

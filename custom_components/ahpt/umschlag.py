@@ -1,18 +1,20 @@
 """Nachrichten-Umschlaege nach AHPT/1 §4.
 
-Phase 1 bleibt im Klartext-Modus: `absender_pub` ist nicht gesetzt,
-Nutzlast steht unverschluesselt im Umschlag. Phase 2 reicht spaeter
-einen vollstaendigen Noise-IK-Handshake nach.
+Pflichtfelder laut Spec (§4.1):
+    v         int    Protokoll-Version (1 fuer AHPT/1)
+    marke     str    32 Hexzeichen
+    teil      int    0-basierter Index, bei ungestueckelten Nachrichten 0
+    teile     int    Gesamtzahl, bei ungestueckelten Nachrichten 1
+    krypto    str    "keine" in Phase 1 (Noise IK folgt in Phase 2)
+    nutzlast  obj    Dienst-spezifische Daten
 
-Das Modul kennt zwei Richtungen:
+Phase 1 verarbeitet nur ungestueckelte Nachrichten (teil=0, teile=1) im
+Klartext-Modus (krypto="keine"). Alles andere wird mit einer klaren
+Fehlerantwort abgewiesen.
 
-    lies_anfrage(roh: bytes) -> AnfrageUmschlag
-    baue_antwort(marke, nutzlast)     -> bytes
-
-Fehlerhaftes JSON und falsche Felder ergeben einen UmschlagFehler mit
-klarer Beschreibung -- der Agent-Loop meldet das im HA-Log und beantwortet
-den Vorgang mit einer `gefunden: false`-Antwort, bevor er die Anfrage
-loescht.
+Die Namen `v`, `teil`, `teile`, `krypto` sind absichtlich kurz: Der
+Umschlag soll bei kleinen Nachrichten nicht durch Metadaten aufgeblaeht
+werden. Diese Wahl ist die der Spec; wir uebernehmen sie Byte-genau.
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 """
@@ -24,7 +26,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from .const import MAX_FRAGE, VERSION_UMSCHLAG
+from .const import KRYPTO_KEINE, MAX_FRAGE, MAX_TEILE, VERSION_UMSCHLAG
 
 _RE_MARKE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -43,11 +45,11 @@ class AnfrageUmschlag:
 
 
 def lies_anfrage(roh: bytes) -> AnfrageUmschlag:
-    """Parst eine Klartext-Anfrage und prueft die Pflichtfelder.
+    """Parst eine Klartext-Anfrage und prueft Spec-§4.1.
 
     Alles, was hier scheitert, scheitert laut: Lieber eine klare
-    Fehlermeldung ins Log als einen unauffaelligen stillen Fehler, der
-    spaeter nach `unentschieden` aussieht.
+    Fehlermeldung ins Log als ein stiller Fehler, der spaeter nach
+    "unentschieden" aussieht.
     """
     if len(roh) > MAX_FRAGE:
         raise UmschlagFehler(f"Anfrage groesser als MAX_FRAGE ({MAX_FRAGE} B).")
@@ -57,19 +59,47 @@ def lies_anfrage(roh: bytes) -> AnfrageUmschlag:
         raise UmschlagFehler(f"Anfrage ist kein gueltiges UTF-8-JSON: {exc}") from exc
     if not isinstance(obj, dict):
         raise UmschlagFehler("Anfrage ist nicht ein JSON-Objekt.")
-    version = obj.get("version")
-    if version != VERSION_UMSCHLAG:
+
+    v = obj.get("v")
+    if v != VERSION_UMSCHLAG:
         raise UmschlagFehler(
-            f"Unbekannte Protokoll-Version: {version!r} (erwartet {VERSION_UMSCHLAG}).",
+            f"Unbekannte Protokoll-Version `v`: {v!r} (erwartet {VERSION_UMSCHLAG}).",
         )
+
     marke = obj.get("marke")
     if not isinstance(marke, str) or not _RE_MARKE.match(marke):
         raise UmschlagFehler(
-            f"Marke fehlt oder ist nicht 32 Hexzeichen: {marke!r}.",
+            f"Feld `marke` fehlt oder ist nicht 32 Hexzeichen: {marke!r}.",
         )
+
+    krypto = obj.get("krypto")
+    if krypto != KRYPTO_KEINE:
+        raise UmschlagFehler(
+            f"krypto-Modus `{krypto}` in Phase 1 nicht unterstuetzt "
+            f"(nur `{KRYPTO_KEINE}`). Noise IK folgt in Phase 2."
+        )
+
+    teil = obj.get("teil")
+    teile = obj.get("teile")
+    if not isinstance(teil, int) or not isinstance(teile, int):
+        raise UmschlagFehler("Felder `teil` und `teile` muessen Ganzzahlen sein.")
+    if not (1 <= teile <= MAX_TEILE):
+        raise UmschlagFehler(
+            f"Feld `teile` muss zwischen 1 und {MAX_TEILE} liegen, ist {teile}.",
+        )
+    if not (0 <= teil < teile):
+        raise UmschlagFehler(
+            f"Feld `teil` ({teil}) ist nicht im gueltigen Bereich 0..{teile - 1}.",
+        )
+    if teile != 1:
+        # Phase 1 verarbeitet keine gestueckelten Anfragen.
+        raise UmschlagFehler(
+            "Gestueckelte Anfragen sind in Phase 1 nicht unterstuetzt (teile != 1).",
+        )
+
     nutzlast = obj.get("nutzlast")
     if not isinstance(nutzlast, dict):
-        raise UmschlagFehler("Nutzlast fehlt oder ist kein Objekt.")
+        raise UmschlagFehler("Feld `nutzlast` fehlt oder ist kein Objekt.")
     dienst = nutzlast.get("dienst")
     aktion = nutzlast.get("aktion")
     daten = nutzlast.get("daten", {})
@@ -85,14 +115,18 @@ def lies_anfrage(roh: bytes) -> AnfrageUmschlag:
 def baue_antwort(marke: str, nutzlast: dict[str, Any]) -> bytes:
     """Serialisiert eine Antwort nach AHPT/1 §4.3.
 
-    Pflichtfelder in der Nutzlast: `gefunden`, `titel`, `quelle`,
-    `inhalt_typ`, `inhalt`. Werden hier nicht erzwungen -- der
-    Dienst-Handler ist dafuer verantwortlich; wenn er was vergisst,
-    kommt das in Tests heraus.
+    Alle Pflichtfelder des Umschlags (v, marke, teil, teile, krypto)
+    werden hier gesetzt. Antworten der Phase 1 sind IMMER
+    ungestueckelt (teil=0, teile=1); eine Teilantwort-Logik kommt erst
+    mit Phase 4 (Snapshots), wenn Base64-Bilder ueber MAX_INHALT
+    gehen.
     """
     obj = {
-        "version": VERSION_UMSCHLAG,
+        "v": VERSION_UMSCHLAG,
         "marke": marke,
+        "teil": 0,
+        "teile": 1,
+        "krypto": KRYPTO_KEINE,
         "nutzlast": nutzlast,
     }
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

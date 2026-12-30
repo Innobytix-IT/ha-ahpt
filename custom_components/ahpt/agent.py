@@ -8,9 +8,14 @@ Laeuft als Hintergrund-Task im HA-Event-Loop (gestartet ueber
        DELETE Anfrage
     3. Warten (POLL_ABSTAND), erneut
 
-Die Phase-1-Variante kennt nur `ha.zustand`. Fehler werden im Log
-geloggt und mit `gefunden: false`-Antworten quittiert, damit der
-Anfrager nicht in einem Timeout haengt.
+Die Phase-1-Variante kennt nur `ha.zustand`.
+
+Fehler-Politik (nach Max' User-Journey):
+  * 401/403 (Auth)         -> sofort ein Repair-Issue, bis es wieder laeuft.
+  * 503 / Netz / Timeout   -> leise mit Backoff weiter. Erst wenn der
+                              Ausfall laenger als AUSFALL_SCHWELLE
+                              dauert, ein Repair-Issue setzen.
+  * Erfolgreicher Durchlauf -> offene Repair-Issues schliessen.
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 """
@@ -19,22 +24,35 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+from typing import Final
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 
 from .const import (
     AKTION_ZUSTAND,
     DIENST_HA,
+    DOMAIN,
     POLL_ABSTAND_STANDARD,
     PRAEFIX_ANFRAGE,
     PRAEFIX_ANTWORT,
 )
 from .dienst_ha import beantworte_zustand
-from .umschlag import UmschlagFehler, baue_antwort, fehler_antwort, lies_anfrage
-from .webdav import NetzFehler, WebDAVFehler, WebDAVKlient
+from .umschlag import UmschlagFehler, fehler_antwort, lies_anfrage
+from .webdav import AuthFehler, NetzFehler, WebDAVFehler, WebDAVKlient
 
 _LOGGER = logging.getLogger(__name__)
+
+# Wie lange darf ein Netz-/Server-Ausfall dauern, bevor wir den Nutzer
+# ueber die Reparatur-Seite informieren? 5 Minuten -- lang genug, dass
+# zwei verlorene Polls unter einem kurzen GMX-Schluckauf niemanden
+# panisch machen, kurz genug, dass echtes "Server weg" auffaellt.
+AUSFALL_SCHWELLE: Final[float] = 300.0
+
+_ISSUE_AUTH = "ahpt_auth_fehler"
+_ISSUE_NETZ = "ahpt_netz_ausfall"
 
 
 @dataclass(slots=True)
@@ -42,6 +60,22 @@ class AgentKonfig:
     """Zustand, den die Schleife kennen muss."""
     whitelist: set[str]
     poll_abstand: float = POLL_ABSTAND_STANDARD
+
+
+@dataclass(slots=True)
+class _Fehlerspur:
+    """Haelt fest, seit wann ein Fehlerzustand andauert."""
+    seit: float | None = None
+
+    def start(self, jetzt: float) -> None:
+        if self.seit is None:
+            self.seit = jetzt
+
+    def dauer(self, jetzt: float) -> float:
+        return (jetzt - self.seit) if self.seit is not None else 0.0
+
+    def reset(self) -> None:
+        self.seit = None
 
 
 class AgentLaeufer:
@@ -52,11 +86,16 @@ class AgentLaeufer:
         hass: HomeAssistant,
         klient: WebDAVKlient,
         konfig: AgentKonfig,
+        entry_id: str,
     ) -> None:
         self._hass = hass
         self._klient = klient
         self._konfig = konfig
+        self._entry_id = entry_id
         self._stopp = asyncio.Event()
+        self._netz_spur = _Fehlerspur()
+        self._netz_gemeldet = False
+        self._auth_gemeldet = False
 
     def stopp(self) -> None:
         """Signalisiert, dass die Schleife ihre naechste Pause abbricht."""
@@ -67,8 +106,6 @@ class AgentLaeufer:
 
         Fehler eines Durchlaufs beenden die Schleife NICHT -- sie
         landen im Log und der naechste Durchlauf versucht es erneut.
-        Ein kurzer Mindest-Rueckzug nach einem Netz-Fehler schuetzt
-        vor Hoster-Rate-Limits, wenn GMX mal gerade nicht will.
         """
         rueckzug = 0.0
         while not self._stopp.is_set():
@@ -77,8 +114,29 @@ class AgentLaeufer:
                     await self._warte(rueckzug)
                     rueckzug = 0.0
                 await self._einmal_durchgehen()
+                # Erfolg -- Fehlerzustaende beenden.
+                self._netz_spur.reset()
+                if self._netz_gemeldet:
+                    self._issue_schliessen(_ISSUE_NETZ)
+                    self._netz_gemeldet = False
+                if self._auth_gemeldet:
+                    self._issue_schliessen(_ISSUE_AUTH)
+                    self._auth_gemeldet = False
+            except AuthFehler as fehler:
+                _LOGGER.warning("Auth-Fehler: %s", fehler.nachricht)
+                if not self._auth_gemeldet:
+                    self._issue_auth_anlegen(fehler.nachricht)
+                    self._auth_gemeldet = True
+                rueckzug = 30.0  # kein hektisches Hammering bei falschem Passwort
             except NetzFehler as fehler:
-                _LOGGER.warning("Netzproblem: %s", fehler.nachricht)
+                _LOGGER.info("Netzproblem: %s", fehler.nachricht)
+                self._netz_spur.start(time.monotonic())
+                if (
+                    not self._netz_gemeldet
+                    and self._netz_spur.dauer(time.monotonic()) >= AUSFALL_SCHWELLE
+                ):
+                    self._issue_netz_anlegen(fehler.nachricht)
+                    self._netz_gemeldet = True
                 rueckzug = min(30.0, (rueckzug or 2.0) * 2.0)
             except WebDAVFehler as fehler:
                 _LOGGER.warning("WebDAV-Problem: %s", fehler.nachricht)
@@ -89,6 +147,35 @@ class AgentLaeufer:
                 _LOGGER.exception("Unerwarteter Fehler in der Vorgangsschleife")
                 rueckzug = 5.0
             await self._warte(self._konfig.poll_abstand)
+
+    # ----------------------------------------------- Repair-Issue-Helfer
+
+    def _issue_auth_anlegen(self, grund: str) -> None:
+        ir.async_create_issue(
+            self._hass,
+            DOMAIN,
+            f"{_ISSUE_AUTH}_{self._entry_id}",
+            is_fixable=False,
+            is_persistent=True,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=_ISSUE_AUTH,
+            translation_placeholders={"grund": grund},
+        )
+
+    def _issue_netz_anlegen(self, grund: str) -> None:
+        ir.async_create_issue(
+            self._hass,
+            DOMAIN,
+            f"{_ISSUE_NETZ}_{self._entry_id}",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=_ISSUE_NETZ,
+            translation_placeholders={"grund": grund},
+        )
+
+    def _issue_schliessen(self, art: str) -> None:
+        ir.async_delete_issue(self._hass, DOMAIN, f"{art}_{self._entry_id}")
 
     # ------------------------------------------------- interne Schritte
 
@@ -107,20 +194,13 @@ class AgentLaeufer:
             await self._verarbeite(datei.name)
 
     async def _verarbeite(self, dateiname: str) -> None:
-        """Eine einzelne anfrage_*.json abhandeln.
-
-        Fehlschritte sind:
-         - GET scheitert (Netz)       -> hier abbrechen, naechste Runde probiert erneut
-         - Parsing scheitert          -> gefunden: false, Anfrage loeschen
-         - Dienst nicht unterstuetzt  -> gefunden: false, Anfrage loeschen
-         - Zustand lesen gelingt      -> Antwort schreiben, Anfrage loeschen
-        """
+        """Eine einzelne anfrage_*.json abhandeln."""
         marke = dateiname[len(PRAEFIX_ANFRAGE):-len(".json")]
 
         try:
             roh = await self._klient.hole(dateiname)
-        except NetzFehler:
-            raise  # eine Runde Pause
+        except (NetzFehler, AuthFehler):
+            raise  # wandert nach oben, eine Runde Pause
         except WebDAVFehler as fehler:
             _LOGGER.warning("GET %s: %s -- ignoriere", dateiname, fehler.nachricht)
             return
@@ -133,11 +213,6 @@ class AgentLaeufer:
             await self._schreibe_und_loesche(marke, dateiname, antwort)
             return
 
-        # Der Agent schreibt die Antwort unter DERSELBEN marke, nicht
-        # unter der aus dem Anfrage-Umschlag -- so gibt es nie ein
-        # Antwort-Leck auf eine fremde marke, selbst wenn ein Anfrager
-        # die beiden Felder vertauscht. In Phase 1 identisch, in Phase 2
-        # relevant fuer Noise.
         if anfrage.marke != marke:
             _LOGGER.warning(
                 "Marke im Dateinamen (%s) weicht von Marke im Umschlag (%s) ab.",
@@ -174,13 +249,9 @@ class AgentLaeufer:
         try:
             await self._klient.lege(antwort_name, antwort_bytes)
         except WebDAVFehler as fehler:
-            # Antwort nicht abgelegt -- dann die Anfrage auch NICHT
-            # loeschen. Sonst steht der Anfrager mit leeren Haenden da.
             _LOGGER.warning("PUT %s: %s", antwort_name, fehler.nachricht)
             return
         try:
             await self._klient.loesche(anfrage_name)
         except WebDAVFehler as fehler:
-            # Nicht tragisch -- naechste Runde probiert erneut, oder
-            # der Hoster laesst die Datei nach MARKE_TTL verfallen.
             _LOGGER.info("DELETE %s: %s", anfrage_name, fehler.nachricht)
