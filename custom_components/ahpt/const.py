@@ -121,15 +121,25 @@ HOSTER: Final[dict[str, dict[str, str]]] = {
 
 # Nachrichten-Konstanten -- SIEHE AHPT-1-Spec.md §4.1.
 # Umschlag-Pflichtfelder: v, marke, teil, teile, krypto, nutzlast.
-# Phase 1 nutzt nur ungestueckelte Nachrichten und krypto="keine".
 VERSION_UMSCHLAG: Final = 1
 KRYPTO_KEINE: Final = "keine"
+KRYPTO_NOISE_IK: Final = "noise-ik"            # Vorgriff auf AHPT/2
 MAX_TEILE: Final = 256                         # Spec §8
+
+# Noise-IK-Konstanten (Phase 2)
+NOISE_PROLOGUE: Final = b"AHPT/1"
+TS_TOLERANZ_VERGANGENHEIT: Final = 120.0       # Sekunden, s. PHASE-2-SCOPING §5.2
+TS_TOLERANZ_ZUKUNFT: Final = 30.0              # Sekunden
 
 DIENST_HA: Final = "ha"
 AKTION_ZUSTAND: Final = "zustand"
-# Phase 2: AKTION_DIENST = "dienst"
+AKTION_DIENST: Final = "dienst"                # Phase 3
 # Phase 4: AKTION_SNAPSHOT = "snapshot"
+
+# Options-Keys (zusaetzlich zu CONF_ENTITIES)
+CONF_CLIENT_PUBKEYS: Final = "client_pubkeys"
+CONF_ALIASE: Final = "aliase"
+CONF_KLARTEXT_LESEN_ERLAUBT: Final = "klartext_lesen_erlaubt"
 
 # Verzeichnis-Praefixe im WebDAV
 PRAEFIX_ANFRAGE: Final = "anfrage_"

@@ -1,15 +1,18 @@
-"""AHPT-Integration: Setup und Teardown.
+"""AHPT-Integration: Setup, Teardown, Services (Phase 1 + 2 + 3).
 
-Die Integration hat kein Entity-Modell -- sie ist ein Dienst-Tunnel.
-Daher:
-    * `async_setup_entry` startet die Vorgangsschleife als
-      Hintergrund-Task (nicht als DataUpdateCoordinator -- der ist fuer
-      30-s-Sensor-Updates gedacht, nicht fuer die 2-3-s-Loop hier).
-    * `async_unload_entry` stoppt die Schleife und wartet auf das Ende.
+`async_setup_entry` baut den WebDAV-Klienten, laedt das Agent-Keypair
+und den persistenten Replay-Cache, startet die Vorgangsschleife als
+Hintergrund-Task.
 
-In Phase 1 ist die Entity-Whitelist noch in der Config-Entry gespeichert
-und wird beim Setup eingelesen. Spaetere Phasen haengen ein YAML-Schema
-oder eine Options-Flow-Seite dran.
+Services (zur Zeit nur Developer-Level, kein UI):
+* `ahpt.add_client`  (data: pubkey, name)          -- Client-Pubkey freigeben
+* `ahpt.remove_client` (data: pubkey)              -- wieder sperren
+* `ahpt.add_alias`   (data: name, service, target, data) -- Alias fuers Schalten
+* `ahpt.remove_alias` (data: name)                 -- wieder weg
+* `ahpt.show_pubkey` (keine Daten, Response)       -- Agent-Pubkey anzeigen
+
+Spaetere Phasen rollen das in einen Options-Flow mit QR-Code, dann
+koennen die Services verschwinden oder zu internen Helfern werden.
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 """
@@ -19,14 +22,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .agent import AgentKonfig, AgentLaeufer
+from .agent_keys import KeypairVerwalter
 from .const import (
+    CONF_ALIASE,
     CONF_BENUTZER,
+    CONF_CLIENT_PUBKEYS,
     CONF_ENTITIES,
+    CONF_KLARTEXT_LESEN_ERLAUBT,
     CONF_PASSWORT,
     CONF_PFAD,
     CONF_POLL_ABSTAND,
@@ -34,18 +43,20 @@ from .const import (
     DOMAIN,
     POLL_ABSTAND_STANDARD,
 )
+from .noise_schicht import pubkey_aus_text
+from .replay_cache import PersistenterReplayCache
 from .webdav import WebDAVKlient
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Nichts zu tun -- Konfiguration laeuft komplett ueber Config-Entries."""
+    """Globale Services einmalig registrieren."""
+    _register_services(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Eine Config-Entry einbinden: WebDAV-Klient, Agent, Task starten."""
     daten = entry.data
     optionen = entry.options
     session = async_get_clientsession(hass)
@@ -56,9 +67,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         benutzer=daten[CONF_BENUTZER],
         passwort=daten[CONF_PASSWORT],
     )
+
+    # Keypair + Replay-Cache (Phase 2)
+    keypair_verwalter = KeypairVerwalter(hass)
+    keypair = await keypair_verwalter.laden_oder_erzeugen()
+    _LOGGER.info(
+        "AHPT-Agent-Pubkey: %s "
+        "(Clients brauchen diesen zum Pairing)", keypair.oeffentlich_hex,
+    )
+    replay = PersistenterReplayCache(hass)
+    await replay.laden()
+
+    # Client-Pubkeys aus den Options als bytes-Menge
+    pubkey_hex_liste = optionen.get(CONF_CLIENT_PUBKEYS, [])
+    client_pubkeys: set[bytes] = set()
+    for hx in pubkey_hex_liste:
+        try:
+            client_pubkeys.add(pubkey_aus_text(hx))
+        except ValueError as exc:
+            _LOGGER.warning("Ignoriere ungueltigen Client-Pubkey %s: %s", hx, exc)
+
     konfig = AgentKonfig(
-        # Whitelist lebt in options (siehe OptionsFlow), nicht in data.
-        # Fallback auf data nur fuer alte ConfigEntries aus dev-Versionen.
         whitelist=set(
             optionen.get(CONF_ENTITIES, daten.get(CONF_ENTITIES, []))
         ),
@@ -66,32 +95,152 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             CONF_POLL_ABSTAND,
             daten.get(CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD),
         ),
+        client_pubkeys=client_pubkeys,
+        aliase=dict(optionen.get(CONF_ALIASE, {})),
+        klartext_lesen_erlaubt=bool(
+            optionen.get(CONF_KLARTEXT_LESEN_ERLAUBT, False)
+        ),
     )
-    laeufer = AgentLaeufer(hass, klient, konfig, entry.entry_id)
+    laeufer = AgentLaeufer(
+        hass=hass,
+        klient=klient,
+        konfig=konfig,
+        entry_id=entry.entry_id,
+        keypair=keypair,
+        replay_cache=replay,
+    )
 
-    # Hintergrund-Task im HA-Loop registrieren. HA ruft die Task sauber
-    # per CancelledError ab, wenn die Config-Entry entladen wird -- wir
-    # muessen das in `laufe()` aufnehmen und beenden.
     entry.async_create_background_task(
         hass, laeufer.laufe(), name=f"ahpt-agent-{entry.entry_id}"
     )
 
-    # Bei Options-Aenderung die Integration kurz neu laden, damit die
-    # neue Whitelist sofort greift.
     entry.async_on_unload(entry.add_update_listener(_options_update_listener))
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = laeufer
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
+        "laeufer": laeufer,
+        "keypair": keypair,
+    }
     return True
 
 
 async def _options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """OptionsFlow-Aenderung -> Neuladen, damit der Agent die neue Whitelist zieht."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Eine Config-Entry entladen: Laeufer-Stopp setzen."""
-    laeufer: AgentLaeufer | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-    if laeufer is not None:
-        laeufer.stopp()
+    bucket = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    if bucket is not None:
+        bucket["laeufer"].stopp()
     return True
+
+
+# ------------------------------------------------- Developer-Services
+
+_SCHEMA_PUBKEY = vol.Schema({
+    vol.Required("pubkey"): vol.All(str, vol.Length(min=43, max=64)),
+    vol.Optional("name", default=""): str,
+})
+
+_SCHEMA_PUBKEY_NUR = vol.Schema({
+    vol.Required("pubkey"): vol.All(str, vol.Length(min=43, max=64)),
+})
+
+_SCHEMA_ALIAS_ADD = vol.Schema({
+    vol.Required("name"): str,
+    vol.Required("service"): vol.All(str, vol.Match(r"^[a-z_]+\.[a-z_]+$")),
+    vol.Optional("target", default={}): dict,
+    vol.Optional("data", default={}): dict,
+})
+
+_SCHEMA_NAME_NUR = vol.Schema({
+    vol.Required("name"): str,
+})
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    async def ahpt_add_client(call: ServiceCall) -> None:
+        """Client-Pubkey in die Whitelist eintragen (alle Entries)."""
+        pubkey_text = call.data["pubkey"]
+        try:
+            pubkey_aus_text(pubkey_text)  # Validierung
+        except ValueError as exc:
+            raise vol.Invalid(f"Pubkey ungueltig: {exc}") from exc
+        for entry_id, bucket in list(hass.data.get(DOMAIN, {}).items()):
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                continue
+            liste = list(entry.options.get(CONF_CLIENT_PUBKEYS, []))
+            if pubkey_text not in liste:
+                liste.append(pubkey_text)
+                hass.config_entries.async_update_entry(
+                    entry,
+                    options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
+                )
+        _LOGGER.info("Client-Pubkey hinzugefuegt: %s", pubkey_text[:16] + "...")
+
+    async def ahpt_remove_client(call: ServiceCall) -> None:
+        pubkey_text = call.data["pubkey"]
+        for entry_id, bucket in list(hass.data.get(DOMAIN, {}).items()):
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                continue
+            liste = [p for p in entry.options.get(CONF_CLIENT_PUBKEYS, []) if p != pubkey_text]
+            hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
+            )
+        _LOGGER.info("Client-Pubkey entfernt: %s", pubkey_text[:16] + "...")
+
+    async def ahpt_add_alias(call: ServiceCall) -> None:
+        """Alias fuer ha.dienst eintragen."""
+        name = call.data["name"]
+        definition = {
+            "service": call.data["service"],
+            "target": call.data.get("target", {}),
+            "data": call.data.get("data", {}),
+        }
+        for entry_id, bucket in list(hass.data.get(DOMAIN, {}).items()):
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                continue
+            aliase = dict(entry.options.get(CONF_ALIASE, {}))
+            aliase[name] = definition
+            hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_ALIASE: aliase},
+            )
+        _LOGGER.info("Alias hinzugefuegt: %s -> %s", name, definition["service"])
+
+    async def ahpt_remove_alias(call: ServiceCall) -> None:
+        name = call.data["name"]
+        for entry_id, bucket in list(hass.data.get(DOMAIN, {}).items()):
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                continue
+            aliase = {
+                k: v for k, v in entry.options.get(CONF_ALIASE, {}).items()
+                if k != name
+            }
+            hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_ALIASE: aliase},
+            )
+        _LOGGER.info("Alias entfernt: %s", name)
+
+    async def ahpt_show_pubkey(call: ServiceCall) -> ServiceResponse:
+        """Liefert den Agent-Pubkey je Entry zurueck (HA-Response)."""
+        out: dict[str, str] = {}
+        for entry_id, bucket in hass.data.get(DOMAIN, {}).items():
+            kp = bucket.get("keypair")
+            if kp is not None:
+                out[entry_id] = kp.oeffentlich_hex
+        return out
+
+    hass.services.async_register(DOMAIN, "add_client", ahpt_add_client, schema=_SCHEMA_PUBKEY)
+    hass.services.async_register(DOMAIN, "remove_client", ahpt_remove_client, schema=_SCHEMA_PUBKEY_NUR)
+    hass.services.async_register(DOMAIN, "add_alias", ahpt_add_alias, schema=_SCHEMA_ALIAS_ADD)
+    hass.services.async_register(DOMAIN, "remove_alias", ahpt_remove_alias, schema=_SCHEMA_NAME_NUR)
+    hass.services.async_register(
+        DOMAIN, "show_pubkey", ahpt_show_pubkey,
+        supports_response=SupportsResponse.ONLY,
+    )

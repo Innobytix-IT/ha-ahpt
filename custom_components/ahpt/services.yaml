@@ -1,0 +1,74 @@
+add_client:
+  name: Client-Pubkey freigeben
+  description: >
+    Haengt einen Client-Pubkey an die Whitelist. Der Pubkey darf 64 Hex-
+    oder 43/44 Base64-Zeichen sein (beides wird zu denselben 32 Rohbytes
+    normalisiert).
+  fields:
+    pubkey:
+      name: Pubkey
+      description: 64 Hex oder 43/44 Base64 (X25519)
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      description: Freier Anzeigename (nur zur eigenen Orientierung)
+      required: false
+      selector:
+        text:
+
+remove_client:
+  name: Client-Pubkey sperren
+  description: Entfernt einen Pubkey aus allen Entries.
+  fields:
+    pubkey:
+      required: true
+      selector:
+        text:
+
+add_alias:
+  name: Alias fuer ha.dienst eintragen
+  description: >
+    Definiert einen Alias, den Noise-IK-authentisierte Clients ueber
+    ha.dienst aufrufen koennen. Service/Target/Daten sind fest -- der
+    Client darf nur den Alias angeben, keine freien Parameter.
+  fields:
+    name:
+      name: Alias-Name
+      required: true
+      selector:
+        text:
+    service:
+      name: HA-Service
+      description: z.B. switch.turn_on
+      required: true
+      selector:
+        text:
+    target:
+      name: Target
+      description: z.B. {"entity_id": "switch.wohnzimmer_steckdose_1"}
+      required: false
+      selector:
+        object:
+    data:
+      name: Service-Daten
+      description: Zusaetzliche Parameter fuer den Service
+      required: false
+      selector:
+        object:
+
+remove_alias:
+  name: Alias entfernen
+  description: Entfernt einen Alias.
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+
+show_pubkey:
+  name: Agent-Pubkey anzeigen
+  description: >
+    Gibt den oeffentlichen Teil des Agent-Keypairs je Config-Entry
+    zurueck -- den brauchen Clients zum Pairen.

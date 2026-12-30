@@ -31,6 +31,8 @@ _HA_MODULE_NAMEN = [
     "homeassistant.helpers",
     "homeassistant.helpers.aiohttp_client",
     "homeassistant.helpers.selector",
+    "homeassistant.helpers.storage",
+    "homeassistant.helpers.issue_registry",
 ]
 for name in _HA_MODULE_NAMEN:
     if name not in sys.modules:

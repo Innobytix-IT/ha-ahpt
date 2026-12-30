@@ -1,21 +1,20 @@
-"""Vorgangsschleife der AHPT-Integration -- Phase 1.
+"""Vorgangsschleife der AHPT-Integration -- Phase 1 + 2 + 3.
 
-Laeuft als Hintergrund-Task im HA-Event-Loop (gestartet ueber
-`entry.async_create_background_task` in `__init__.py`). Jede Iteration:
+Erweitert die Phase-1-Schleife um:
+* Noise-IK-Modus (`krypto: "noise-ik"`): Handshake durchfuehren,
+  Nutzlast entschluesseln, dispatchen, Antwort verschluesseln.
+* `ha.dienst`-Handler (Phase 3), der erzwingt, dass der Aufrufer
+  im Noise-Modus ist und gueltige Alias+gueltig_bis liefert.
 
-    1. PROPFIND holt die Liste der anfrage_*.json
-    2. Pro Anfrage: GET, parsen, Dienst-Handler aufrufen, PUT Antwort,
-       DELETE Anfrage
-    3. Warten (POLL_ABSTAND), erneut
+Klartext-Modus bleibt parallel verfuegbar, aber ausschliesslich fuer
+`ha.zustand` und nur wenn der Betreiber ihn in den Optionen aktiviert
+hat. Default: aus.
 
-Die Phase-1-Variante kennt nur `ha.zustand`.
-
-Fehler-Politik (nach Max' User-Journey):
-  * 401/403 (Auth)         -> sofort ein Repair-Issue, bis es wieder laeuft.
-  * 503 / Netz / Timeout   -> leise mit Backoff weiter. Erst wenn der
-                              Ausfall laenger als AUSFALL_SCHWELLE
-                              dauert, ein Repair-Issue setzen.
-  * Erfolgreicher Durchlauf -> offene Repair-Issues schliessen.
+Fehler-Politik unveraendert:
+* Auth-Fehler -> sofortiger Repair-Issue
+* Netz-Fehler -> Backoff, Repair erst nach 5 min
+* Noise-Fehler (Pubkey nicht in Whitelist, ts falsch, Replay) ->
+  stille Ablehnung, kein Rueckschreiben
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 """
@@ -23,32 +22,46 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
+from .agent_keys import AgentKeypair
 from .const import (
+    AKTION_DIENST,
     AKTION_ZUSTAND,
     DIENST_HA,
     DOMAIN,
+    KRYPTO_KEINE,
+    KRYPTO_NOISE_IK,
     POLL_ABSTAND_STANDARD,
     PRAEFIX_ANFRAGE,
     PRAEFIX_ANTWORT,
 )
-from .dienst_ha import beantworte_zustand
-from .umschlag import UmschlagFehler, fehler_antwort, lies_anfrage
+from .dienst_ha import beantworte_dienst, beantworte_zustand
+from .noise_schicht import (
+    NoiseAbgelehnt,
+    entschluessele_anfrage,
+    verschluessele_antwort,
+)
+from .replay_cache import PersistenterReplayCache
+from .umschlag import (
+    UmschlagFehler,
+    baue_antwort,
+    baue_umschlag,
+    fehler_antwort,
+    lies_umschlag,
+    pruefe_dienst_nutzlast,
+)
 from .webdav import AuthFehler, NetzFehler, WebDAVFehler, WebDAVKlient
 
 _LOGGER = logging.getLogger(__name__)
 
-# Wie lange darf ein Netz-/Server-Ausfall dauern, bevor wir den Nutzer
-# ueber die Reparatur-Seite informieren? 5 Minuten -- lang genug, dass
-# zwei verlorene Polls unter einem kurzen GMX-Schluckauf niemanden
-# panisch machen, kurz genug, dass echtes "Server weg" auffaellt.
 AUSFALL_SCHWELLE: Final[float] = 300.0
 
 _ISSUE_AUTH = "ahpt_auth_fehler"
@@ -57,14 +70,17 @@ _ISSUE_NETZ = "ahpt_netz_ausfall"
 
 @dataclass(slots=True)
 class AgentKonfig:
-    """Zustand, den die Schleife kennen muss."""
+    """Alle Einstellungen, die die Schleife kennen muss."""
     whitelist: set[str]
     poll_abstand: float = POLL_ABSTAND_STANDARD
+    # Phase 2 + 3:
+    client_pubkeys: set[bytes] = field(default_factory=set)
+    aliase: dict[str, dict[str, Any]] = field(default_factory=dict)
+    klartext_lesen_erlaubt: bool = False
 
 
 @dataclass(slots=True)
 class _Fehlerspur:
-    """Haelt fest, seit wann ein Fehlerzustand andauert."""
     seit: float | None = None
 
     def start(self, jetzt: float) -> None:
@@ -87,26 +103,24 @@ class AgentLaeufer:
         klient: WebDAVKlient,
         konfig: AgentKonfig,
         entry_id: str,
+        keypair: AgentKeypair,
+        replay_cache: PersistenterReplayCache,
     ) -> None:
         self._hass = hass
         self._klient = klient
         self._konfig = konfig
         self._entry_id = entry_id
+        self._keypair = keypair
+        self._replay = replay_cache
         self._stopp = asyncio.Event()
         self._netz_spur = _Fehlerspur()
         self._netz_gemeldet = False
         self._auth_gemeldet = False
 
     def stopp(self) -> None:
-        """Signalisiert, dass die Schleife ihre naechste Pause abbricht."""
         self._stopp.set()
 
     async def laufe(self) -> None:
-        """Hauptschleife. Laeuft bis `stopp()` gesetzt wird.
-
-        Fehler eines Durchlaufs beenden die Schleife NICHT -- sie
-        landen im Log und der naechste Durchlauf versucht es erneut.
-        """
         rueckzug = 0.0
         while not self._stopp.is_set():
             try:
@@ -114,7 +128,6 @@ class AgentLaeufer:
                     await self._warte(rueckzug)
                     rueckzug = 0.0
                 await self._einmal_durchgehen()
-                # Erfolg -- Fehlerzustaende beenden.
                 self._netz_spur.reset()
                 if self._netz_gemeldet:
                     self._issue_schliessen(_ISSUE_NETZ)
@@ -127,7 +140,7 @@ class AgentLaeufer:
                 if not self._auth_gemeldet:
                     self._issue_auth_anlegen(fehler.nachricht)
                     self._auth_gemeldet = True
-                rueckzug = 30.0  # kein hektisches Hammering bei falschem Passwort
+                rueckzug = 30.0
             except NetzFehler as fehler:
                 _LOGGER.info("Netzproblem: %s", fehler.nachricht)
                 self._netz_spur.start(time.monotonic())
@@ -152,11 +165,8 @@ class AgentLaeufer:
 
     def _issue_auth_anlegen(self, grund: str) -> None:
         ir.async_create_issue(
-            self._hass,
-            DOMAIN,
-            f"{_ISSUE_AUTH}_{self._entry_id}",
-            is_fixable=False,
-            is_persistent=True,
+            self._hass, DOMAIN, f"{_ISSUE_AUTH}_{self._entry_id}",
+            is_fixable=False, is_persistent=True,
             severity=ir.IssueSeverity.ERROR,
             translation_key=_ISSUE_AUTH,
             translation_placeholders={"grund": grund},
@@ -164,11 +174,8 @@ class AgentLaeufer:
 
     def _issue_netz_anlegen(self, grund: str) -> None:
         ir.async_create_issue(
-            self._hass,
-            DOMAIN,
-            f"{_ISSUE_NETZ}_{self._entry_id}",
-            is_fixable=False,
-            is_persistent=False,
+            self._hass, DOMAIN, f"{_ISSUE_NETZ}_{self._entry_id}",
+            is_fixable=False, is_persistent=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key=_ISSUE_NETZ,
             translation_placeholders={"grund": grund},
@@ -180,7 +187,6 @@ class AgentLaeufer:
     # ------------------------------------------------- interne Schritte
 
     async def _warte(self, sekunden: float) -> None:
-        """Wartet oder beendet sich, wenn stopp gesetzt wird."""
         try:
             await asyncio.wait_for(self._stopp.wait(), timeout=sekunden)
         except asyncio.TimeoutError:
@@ -194,50 +200,161 @@ class AgentLaeufer:
             await self._verarbeite(datei.name)
 
     async def _verarbeite(self, dateiname: str) -> None:
-        """Eine einzelne anfrage_*.json abhandeln."""
+        """Eine einzelne anfrage_*.json abhandeln.
+
+        Fehlpfade:
+         - GET scheitert (Netz)        -> Ausnahme fliegt nach oben, Runde Pause
+         - Umschlag kaputt             -> Klartext-Fehlerantwort schreiben, loeschen
+         - Noise-Anfrage abgelehnt     -> STILL loeschen, keine Antwort
+         - Dispatch-OK                 -> Antwort schreiben (gleicher Krypto-Modus),
+                                          loeschen
+        """
         marke = dateiname[len(PRAEFIX_ANFRAGE):-len(".json")]
 
         try:
             roh = await self._klient.hole(dateiname)
         except (NetzFehler, AuthFehler):
-            raise  # wandert nach oben, eine Runde Pause
+            raise
         except WebDAVFehler as fehler:
             _LOGGER.warning("GET %s: %s -- ignoriere", dateiname, fehler.nachricht)
             return
 
         try:
-            anfrage = lies_anfrage(roh)
+            meta = lies_umschlag(roh)
         except UmschlagFehler as fehler:
-            _LOGGER.warning("Anfrage %s unparseable: %s", marke, fehler)
+            _LOGGER.warning("Umschlag %s kaputt: %s", marke, fehler)
             antwort = fehler_antwort(marke, str(fehler))
             await self._schreibe_und_loesche(marke, dateiname, antwort)
             return
 
-        if anfrage.marke != marke:
+        if meta.marke != marke:
             _LOGGER.warning(
-                "Marke im Dateinamen (%s) weicht von Marke im Umschlag (%s) ab.",
-                marke, anfrage.marke,
+                "Marke im Dateinamen (%s) weicht von der im Umschlag (%s) ab.",
+                marke, meta.marke,
             )
 
-        antwort_bytes = self._dispatch(marke, anfrage.dienst, anfrage.aktion, anfrage.daten)
-        await self._schreibe_und_loesche(marke, dateiname, antwort_bytes)
+        if meta.krypto == KRYPTO_KEINE:
+            antwort_bytes = await self._verarbeite_klartext(marke, meta.nutzlast)
+            await self._schreibe_und_loesche(marke, dateiname, antwort_bytes)
+        elif meta.krypto == KRYPTO_NOISE_IK:
+            await self._verarbeite_noise(marke, meta.nutzlast, dateiname)
+        else:
+            # lies_umschlag haette das schon abgelehnt; safety-net
+            _LOGGER.error("Unerwarteter krypto-Modus %r fuer %s", meta.krypto, marke)
+            await self._schreibe_und_loesche(
+                marke, dateiname,
+                fehler_antwort(marke, f"krypto-Modus {meta.krypto!r} nicht unterstuetzt."),
+            )
 
-    def _dispatch(
+    async def _verarbeite_klartext(
         self,
         marke: str,
-        dienst: str,
-        aktion: str,
-        daten: dict,
+        nutzlast: dict[str, Any],
     ) -> bytes:
-        """In Phase 1 nur `ha.zustand`."""
-        if dienst != DIENST_HA:
-            return fehler_antwort(marke, f"Dienst `{dienst}` nicht unterstuetzt.")
-        if aktion == AKTION_ZUSTAND:
-            return beantworte_zustand(self._hass, marke, daten, self._konfig.whitelist)
+        """Klartext-Dispatch: nur ha.zustand, nur wenn freigeschaltet."""
+        if not self._konfig.klartext_lesen_erlaubt:
+            return fehler_antwort(
+                marke,
+                "Klartext-Modus ist nicht aktiviert. Nutze Noise IK oder "
+                "aktiviere 'Klartext-Lesen erlauben' im Options-Flow.",
+            )
+        try:
+            inner = pruefe_dienst_nutzlast(nutzlast)
+        except UmschlagFehler as fehler:
+            return fehler_antwort(marke, str(fehler))
+
+        if inner.dienst != DIENST_HA:
+            return fehler_antwort(marke, f"Dienst `{inner.dienst}` nicht unterstuetzt.")
+        if inner.aktion == AKTION_ZUSTAND:
+            return beantworte_zustand(
+                self._hass, marke, inner.daten, self._konfig.whitelist,
+            )
+        if inner.aktion == AKTION_DIENST:
+            return fehler_antwort(
+                marke, "ha.dienst nur ueber Noise IK (kein Klartext erlaubt)."
+            )
         return fehler_antwort(
-            marke,
-            f"Aktion `{aktion}` in Phase 1 nicht unterstuetzt (nur `zustand`).",
+            marke, f"Aktion `{inner.aktion}` nicht unterstuetzt."
         )
+
+    async def _verarbeite_noise(
+        self,
+        marke: str,
+        nutzlast_umschlag: dict[str, Any],
+        dateiname: str,
+    ) -> None:
+        """Noise-IK-Dispatch mit Pubkey-, ts- und Replay-Pruefung.
+
+        Bei Ablehnung wird die Anfrage **still geloescht**, keine Antwort
+        geschrieben -- der Angreifer soll nichts ueber den Grund erfahren.
+        """
+        try:
+            erg = entschluessele_anfrage(
+                agent_privat=self._keypair.privat,
+                nutzlast_umschlag=nutzlast_umschlag,
+                marke=marke,
+                whitelist=self._konfig.client_pubkeys,
+                replay=self._replay,
+            )
+        except NoiseAbgelehnt as fehler:
+            _LOGGER.warning("Noise-Anfrage %s abgelehnt: %s", marke, fehler)
+            # Still loeschen, keine Antwort schreiben
+            try:
+                await self._klient.loesche(dateiname)
+            except WebDAVFehler:
+                pass
+            return
+
+        # Nutzlast entschluesselt -> an Dispatch
+        try:
+            inner = pruefe_dienst_nutzlast(erg.klartext_nutzlast)
+        except UmschlagFehler as fehler:
+            antwort_obj = {
+                "gefunden": False, "titel": "Fehler",
+                "quelle": "homeassistant", "inhalt_typ": "text",
+                "inhalt": str(fehler),
+            }
+        else:
+            antwort_obj = await self._dispatch_noise(marke, inner)
+
+        # Antwort wieder in Noise-Nachricht 2 einwickeln
+        try:
+            blob_nutzlast = verschluessele_antwort(erg.handshake, antwort_obj)
+        except NoiseAbgelehnt as fehler:
+            _LOGGER.error("Konnte Noise-Antwort nicht bauen: %s", fehler)
+            # Anfrage loeschen damit sie nicht in der Schleife bleibt
+            try:
+                await self._klient.loesche(dateiname)
+            except WebDAVFehler:
+                pass
+            return
+
+        antwort_bytes = baue_umschlag(marke, KRYPTO_NOISE_IK, blob_nutzlast)
+        await self._schreibe_und_loesche(marke, dateiname, antwort_bytes)
+
+    async def _dispatch_noise(
+        self,
+        marke: str,
+        inner,
+    ) -> dict[str, Any]:
+        """Entschluesselte Nutzlast -> Dienst-Ergebnis. Gibt Nutzlast-Objekt zurueck."""
+        if inner.dienst != DIENST_HA:
+            return _nutzlast_fehler(f"Dienst `{inner.dienst}` nicht unterstuetzt.")
+
+        if inner.aktion == AKTION_ZUSTAND:
+            bytes_antwort = beantworte_zustand(
+                self._hass, marke, inner.daten, self._konfig.whitelist,
+            )
+            # beantworte_zustand gibt bereits einen vollstaendigen Umschlag
+            # zurueck -- wir brauchen hier aber nur das nutzlast-Objekt.
+            return _nutzlast_aus_umschlag_bytes(bytes_antwort)
+
+        if inner.aktion == AKTION_DIENST:
+            return await beantworte_dienst(
+                self._hass, marke, inner.daten, self._konfig.aliase,
+            )
+
+        return _nutzlast_fehler(f"Aktion `{inner.aktion}` nicht unterstuetzt.")
 
     async def _schreibe_und_loesche(
         self,
@@ -255,3 +372,22 @@ class AgentLaeufer:
             await self._klient.loesche(anfrage_name)
         except WebDAVFehler as fehler:
             _LOGGER.info("DELETE %s: %s", anfrage_name, fehler.nachricht)
+
+
+def _nutzlast_fehler(text: str) -> dict[str, Any]:
+    return {
+        "gefunden": False, "titel": "Fehler",
+        "quelle": "homeassistant", "inhalt_typ": "text",
+        "inhalt": text,
+    }
+
+
+def _nutzlast_aus_umschlag_bytes(bytes_umschlag: bytes) -> dict[str, Any]:
+    """Zieht `nutzlast` aus einem fertigen Klartext-Umschlag heraus.
+
+    Hilfsfunktion, weil beantworte_zustand() historisch einen vollen
+    Umschlag zurueckgibt -- im Noise-Fluss brauchen wir aber nur die
+    innere Nutzlast, um sie dann per Noise-Nachricht 2 zu verschicken.
+    """
+    obj = json.loads(bytes_umschlag.decode("utf-8"))
+    return obj["nutzlast"]

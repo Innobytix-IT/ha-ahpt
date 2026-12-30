@@ -105,7 +105,8 @@ def test_lies_anfrage_krypto_fehlt():
 
 
 def test_lies_anfrage_krypto_noise_abgelehnt():
-    with pytest.raises(UmschlagFehler, match="Phase 2"):
+    """lies_anfrage ist die Phase-1-Kompat-API, akzeptiert nur Klartext."""
+    with pytest.raises(UmschlagFehler, match="noise-ik"):
         lies_anfrage(_umschlag(krypto="noise-ik"))
 
 
