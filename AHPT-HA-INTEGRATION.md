@@ -536,11 +536,15 @@ Grobe Phasen, in sich geschlossen:
 * `gueltig_bis`-Zeitstempel in Dienst-Umschlag
 * `ahpt.whitelist_reload`-Service
 
-### Phase 4: Snapshot und Android-App (3-5 Wochen)
-* `ha.snapshot` (Option A, pro Bild eine Anfrage)
-* `cloud/android/` im Haupt-Repo um HA-Semantik erweitern:
-  Entitaeten-Liste, Aliase, Snapshot-Ansicht
-* Erstes APK-Release auf GitHub
+### Phase 4: Android-App mit Bauplan-Sync (10-11 Wochen)
+* Weg E aus PHASE-4-COMPANION-APP-PRE-SCOPING.md: eigene App statt
+  Fork der Companion-App
+* Beim Pairing wird der Bauplan (Raeume, Entitaeten, Icons,
+  Auto-Aliase) in einem Rutsch an die App uebertragen
+* UI: Raum-Kacheln + Favoriten-Tab
+* `ha.snapshot` (Option A, pro Bild eine Anfrage) als Teil der
+  App-Features
+* **Detail-Scoping**: siehe [`PHASE-4-APP-SCOPING.md`](PHASE-4-APP-SCOPING.md)
 
 ### Phase 5: Snapshot-Lease (optional, wenn Phase 4 stoert)
 * `ha.snapshot_lease` (Option B)
