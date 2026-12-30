@@ -19,6 +19,7 @@ DOMAIN: Final = "ahpt"
 POLL_ABSTAND_STANDARD: Final = 3.0            # Sekunden zwischen PROPFIND
 MARKE_TTL: Final = 120.0                       # Sekunden, bis Marken verfallen
 ANTWORT_TTL: Final = 120.0                     # Sekunden, antwort-Datei leben darf
+ANTWORT_ALTLAST_SCHWELLE: Final = 600.0        # Sekunden, ab wann getlastmodified-Altlasten geraeumt werden (nach HA-Neustart)
 FRAGE_MAX_ALTER: Final = 60.0                  # Sekunden, bis eine Frage verworfen wird
 MAX_FRAGE: Final = 4 * 1024                    # Bytes, siehe Spec §8
 MAX_ANTWORT: Final = 48 * 1024                 # Bytes, siehe Spec §8

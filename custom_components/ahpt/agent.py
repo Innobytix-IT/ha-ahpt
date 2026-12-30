@@ -38,6 +38,7 @@ from .const import (
     AKTION_DIENST,
     AKTION_ZUSTAND,
     AKTION_ZUSTAENDE,
+    ANTWORT_ALTLAST_SCHWELLE,
     ANTWORT_TTL,
     DIENST_HA,
     DOMAIN,
@@ -129,6 +130,10 @@ class AgentLaeufer:
         self._netz_spur = _Fehlerspur()
         self._netz_gemeldet = False
         self._auth_gemeldet = False
+        # Buchfuehrung: welche antwort_*.json haben WIR geschrieben
+        # (name -> monotonic-Zeit). Primaer-Raeumung geht ueber diesen
+        # Dict mit lokaler Systemzeit, unabhaengig von Server-Uhr.
+        self._meine_antworten: dict[str, float] = {}
 
     def stopp(self) -> None:
         self._stopp.set()
@@ -220,27 +225,63 @@ class AgentLaeufer:
             await self._raeume_verwaiste_antworten()
 
     async def _raeume_verwaiste_antworten(self) -> None:
-        """Loescht antwort_*.json-Dateien, die aelter als ANTWORT_TTL sind."""
+        """Zweistufige Raeumung verwaister Antwort-Dateien.
+
+        **Stufe 1 (primaer, strikt):** Alle `antwort_*.json`, die dieser
+        Agent selbst geschrieben hat und die nach lokaler Systemzeit
+        aelter als `ANTWORT_TTL` sind -- geloescht. Kein
+        getlastmodified-Vergleich, deshalb ist die Agent-Uhr entscheidend
+        und ein Drift zwischen HA und WebDAV-Server ist egal.
+
+        **Stufe 2 (Fallback, grosszuegig):** Fuer alles, was Stufe 1
+        nicht kennt (z. B. Antworten aus einer Session vor dem HA-
+        Neustart, oder aus einer anderen Agent-Instanz, die dasselbe
+        WebDAV-Konto benutzt), schlaegt der Agent per PROPFIND an und
+        loescht alles mit `getlastmodified` aelter als
+        `ANTWORT_ALTLAST_SCHWELLE` (10 min). Das Zeitfenster ist
+        absichtlich grosszuegig, damit ein moderater Uhren-Drift keine
+        legitimen Antworten zu frueh wegraeumt.
+        """
+        # Stufe 1: eigene Antworten, lokale Systemzeit
+        jetzt = time.monotonic()
+        alte_eigene = [
+            name for name, zeit in self._meine_antworten.items()
+            if jetzt - zeit > ANTWORT_TTL
+        ]
+        for name in alte_eigene:
+            try:
+                await self._klient.loesche(name)
+            except WebDAVFehler as fehler:
+                _LOGGER.info("DELETE eigene Antwort %s: %s", name, fehler.nachricht)
+            # Entweder jetzt geloescht oder vorher schon vom Client weg --
+            # in beiden Faellen raus aus unserer Buchfuehrung.
+            self._meine_antworten.pop(name, None)
+            if self._stopp.is_set():
+                return
+
+        # Stufe 2: Fallback-Scan fuer Altlasten (nach HA-Neustart oder
+        # fremde Agent-Instanzen). Nur bei deutlich hoeherem Alter.
         try:
             antworten = await self._klient.liste_antworten_mit_alter()
         except (NetzFehler, AuthFehler):
-            # Diese Fehler landen im Haupt-Loop; hier still schweigen,
-            # damit die Aufraeum-Pflicht keine Fehler-Spirale erzeugt.
             return
         except WebDAVFehler as fehler:
             _LOGGER.info("PROPFIND fuer Aufraeumen: %s", fehler.nachricht)
             return
 
-        for name, alter in antworten:
-            if alter <= ANTWORT_TTL:
+        for name, alter_s in antworten:
+            if name in self._meine_antworten:
+                continue  # frisch von uns -- Stufe 1 war zustaendig
+            if alter_s <= ANTWORT_ALTLAST_SCHWELLE:
                 continue
             try:
                 await self._klient.loesche(name)
                 _LOGGER.info(
-                    "Verwaiste Antwort geraeumt: %s (Alter %.0f s)", name, alter,
+                    "Antwort-Altlast geraeumt: %s (getlastmodified-Alter %.0f s)",
+                    name, alter_s,
                 )
             except WebDAVFehler as fehler:
-                _LOGGER.info("DELETE verwaist %s: %s", name, fehler.nachricht)
+                _LOGGER.info("DELETE Altlast %s: %s", name, fehler.nachricht)
             if self._stopp.is_set():
                 return
 
@@ -457,6 +498,8 @@ class AgentLaeufer:
         except WebDAVFehler as fehler:
             _LOGGER.warning("PUT %s: %s", antwort_name, fehler.nachricht)
             return
+        # Buchfuehrung fuer Stufe 1 der Antwort-Raeumung
+        self._meine_antworten[antwort_name] = time.monotonic()
         try:
             await self._klient.loesche(anfrage_name)
         except WebDAVFehler as fehler:
