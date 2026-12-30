@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "AHPT Remote",
+        "description": "Waehle deinen WebDAV-Anbieter. 'Beliebiger WebDAV-Server' ist der allgemeine Fall -- jeder RFC-4918-konforme Server funktioniert. Die weiteren Eintraege sind nur Bedienhilfen fuer gaengige Anbieter.",
+        "data": {
+          "hoster": "WebDAV-Anbieter"
+        }
+      },
+      "zugang": {
+        "title": "Verbindung zu {hoster_name}",
+        "description": "{anleitung}\n\nLink: {link}",
+        "data": {
+          "webdav_url": "WebDAV-URL (vollstaendig, inklusive Pfad-Basis)",
+          "benutzer": "Benutzername",
+          "passwort": "Passwort",
+          "pfad": "Unterordner fuer AHPT (wird bei Bedarf angelegt)"
+        }
+      }
+    },
+    "error": {
+      "auth": "Zugangsdaten wurden abgelehnt. Pruefe Benutzername und Passwort -- bei vielen Hostern braucht es ein App- oder anwendungsspezifisches Passwort.",
+      "netz": "Verbindung zum WebDAV-Server fehlgeschlagen. Pruefe URL und Internetverbindung.",
+      "webdav": "Der Server antwortete nicht wie erwartet. Das kann an einer falschen URL oder an einem Server-Problem liegen.",
+      "url_leer": "URL fehlt.",
+      "url_schema": "URL muss mit http:// oder https:// beginnen.",
+      "benutzer_leer": "Benutzername fehlt.",
+      "passwort_leer": "Passwort fehlt.",
+      "pfad_nicht_anlegbar": "Der angegebene Pfad existiert nicht und laesst sich nicht anlegen. Pruefe, ob dein Konto Schreibrechte dort hat, oder waehle einen anderen Pfad.",
+      "unbekannt": "Unerwarteter Fehler beim Verbindungstest. Details stehen im HA-Log."
+    },
+    "abort": {
+      "already_configured": "Dieser WebDAV-Account mit diesem Pfad ist bereits konfiguriert."
+    }
+  }
+}

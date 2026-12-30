@@ -1,9 +1,12 @@
 # AHPT fuer Home Assistant
 
 Fernzugriff auf Home Assistant ohne Port-Weiterleitung, ohne eigenes
-Abo, ohne VPN-Client -- ueber ein kostenloses WebDAV-Konto (GMX,
-WEB.DE, freenet, HiDrive oder einen eigenen Webspace) als
-zustandslosen Zwischenspeicher.
+Abo, ohne VPN-Client -- ueber **jeden RFC-4918-konformen WebDAV-Server**
+als zustandslosen Zwischenspeicher. Der Setup-Wizard bringt
+Bedienhilfen fuer Nextcloud, ownCloud, HiDrive, mailbox.org, GMX und
+WEB.DE mit; jeder andere WebDAV-Server (eigener Webspace, Synology,
+Kopano, OpenMediaVault ...) laeuft gleichwertig ueber die generische
+"Beliebiger WebDAV-Server"-Option.
 
 ## Zugrundeliegendes Protokoll
 
@@ -27,12 +30,12 @@ Weitere Dokumente im Haupt-Repo [`Asymmetric-HTTP-Polling-Tunnel`](https://githu
   -- die Noise-IK-Implementierung, die diese Integration 1:1 uebernimmt
   (gegen die offiziellen Noise-Testvektoren geprueft).
 
-> **Status dieses Repos: Entwurf, kein Code.** Dieses Repo enthaelt
-> derzeit nur das Scoping-Papier
-> [`AHPT-HA-INTEGRATION.md`](AHPT-HA-INTEGRATION.md). Der eigentliche
-> Integrations-Code (`custom_components/ahpt/`) entsteht erst nach
-> Abschluss der Entwurfs-Diskussion. Wer heute installiert, installiert
-> eine leere Huelle.
+> **Status dieses Repos: Phase 1 (MVP) -- Lesen im Klartext.**
+> `custom_components/ahpt/` enthaelt die erste lauffaehige Fassung:
+> Zustand einzelner Entities ueber ein WebDAV-Konto abfragen. Schalten,
+> Noise-IK-Verschluesselung, Kamera-Snapshots und App-Clients folgen in
+> den naechsten Phasen -- siehe
+> [`AHPT-HA-INTEGRATION.md` §12](AHPT-HA-INTEGRATION.md#12-fahrplan).
 
 ## Was dieses Projekt ist
 

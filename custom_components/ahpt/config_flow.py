@@ -1,0 +1,186 @@
+"""Config-Flow fuer die AHPT-Integration.
+
+Fuehrt den Nutzer in zwei Schritten durch die Einrichtung:
+
+    1. Hoster waehlen -- oder "andere" fuer freie URL.
+       Je Hoster zeigt der Flow einen klaren Hinweis, wie das
+       anwendungsspezifische Passwort zu bekommen ist (siehe
+       const.HOSTER), inklusive direktem Link zur Einstellungsseite.
+    2. Benutzer, Passwort und Pfad eintragen, Verbindung testen.
+       Der Test macht ein PROPFIND. Scheitert er mit 404, bietet die
+       Integration an, den Pfad selbst anzulegen (MKCOL).
+
+Fehlermeldungen sind je Fehlerklasse unterschiedlich -- der Nutzer soll
+nicht raten muessen, ob es am Passwort oder am Pfad lag.
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import aiohttp
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
+
+from .const import (
+    CONF_BENUTZER,
+    CONF_ENTITIES,
+    CONF_HOSTER,
+    CONF_PASSWORT,
+    CONF_PFAD,
+    CONF_WEBDAV_URL,
+    DOMAIN,
+    HOSTER,
+)
+from .webdav import AuthFehler, NetzFehler, PfadFehler, WebDAVFehler, WebDAVKlient
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Config-Flow in zwei Schritten."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self._hoster: str | None = None
+        self._webdav_url: str = ""
+
+    # --------------------------------------------------------- Schritt 1
+
+    async def async_step_user(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Hoster-Auswahl."""
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            self._hoster = user_input[CONF_HOSTER]
+            self._webdav_url = HOSTER[self._hoster]["url"]
+            return await self.async_step_zugang()
+
+        optionen = [
+            SelectOptionDict(value=schluessel, label=eintrag["anzeige"])
+            for schluessel, eintrag in HOSTER.items()
+        ]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOSTER, default="frei"): SelectSelector(
+                    SelectSelectorConfig(
+                        options=optionen,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            errors=errors,
+        )
+
+    # --------------------------------------------------------- Schritt 2
+
+    async def async_step_zugang(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Zugangsdaten eintragen und Verbindung testen."""
+        assert self._hoster is not None
+        eintrag = HOSTER[self._hoster]
+        errors: dict[str, str] = {}
+
+        standard_url = self._webdav_url
+        standard_pfad = "ahpt"
+
+        if user_input is not None:
+            url = user_input.get(CONF_WEBDAV_URL, standard_url).strip()
+            benutzer = user_input[CONF_BENUTZER].strip()
+            passwort = user_input[CONF_PASSWORT]
+            pfad = user_input.get(CONF_PFAD, standard_pfad).strip().strip("/")
+
+            if not url:
+                errors[CONF_WEBDAV_URL] = "url_leer"
+            elif not url.startswith(("http://", "https://")):
+                errors[CONF_WEBDAV_URL] = "url_schema"
+            elif not benutzer:
+                errors[CONF_BENUTZER] = "benutzer_leer"
+            elif not passwort:
+                errors[CONF_PASSWORT] = "passwort_leer"
+            else:
+                session = async_get_clientsession(self.hass)
+                klient = WebDAVKlient(session, url, pfad, benutzer, passwort)
+                try:
+                    await klient.liste_anfragen()
+                except AuthFehler:
+                    errors["base"] = "auth"
+                except PfadFehler:
+                    # Pfad gibt es noch nicht -- einmal anlegen und noch
+                    # mal pruefen. Scheitert das auch, ist der Pfad
+                    # nicht anlegbar und wir melden das klar.
+                    try:
+                        await klient.pfad_anlegen()
+                        await klient.liste_anfragen()
+                    except AuthFehler:
+                        errors["base"] = "auth"
+                    except PfadFehler:
+                        errors[CONF_PFAD] = "pfad_nicht_anlegbar"
+                    except NetzFehler:
+                        errors["base"] = "netz"
+                    except WebDAVFehler:
+                        errors["base"] = "webdav"
+                except NetzFehler:
+                    errors["base"] = "netz"
+                except WebDAVFehler:
+                    errors["base"] = "webdav"
+                except Exception:  # noqa: BLE001
+                    _LOGGER.exception("Unerwarteter Fehler beim Verbindungstest")
+                    errors["base"] = "unbekannt"
+
+                if not errors:
+                    await self.async_set_unique_id(f"{url}#{benutzer}#{pfad}")
+                    self._abort_if_unique_id_configured()
+                    return self.async_create_entry(
+                        title=f"AHPT @ {benutzer}",
+                        data={
+                            CONF_HOSTER: self._hoster,
+                            CONF_WEBDAV_URL: url,
+                            CONF_BENUTZER: benutzer,
+                            CONF_PASSWORT: passwort,
+                            CONF_PFAD: pfad,
+                            CONF_ENTITIES: [],
+                        },
+                    )
+
+        # URL-Feld ist IMMER sichtbar. Hoster-Presets befuellen es nur
+        # mit einem Vorschlag; der Nutzer darf jederzeit abweichen,
+        # ohne dafuer "frei" waehlen zu muessen.
+        schema_felder: dict[Any, Any] = {
+            vol.Required(CONF_WEBDAV_URL, default=standard_url): str,
+            vol.Required(CONF_BENUTZER): str,
+            vol.Required(CONF_PASSWORT): str,
+            vol.Optional(CONF_PFAD, default=standard_pfad): str,
+        }
+
+        return self.async_show_form(
+            step_id="zugang",
+            data_schema=vol.Schema(schema_felder),
+            errors=errors,
+            description_placeholders={
+                "hoster_name": eintrag["anzeige"],
+                "anleitung": eintrag["anleitung"],
+                "link": eintrag["link"] or "",
+            },
+        )
