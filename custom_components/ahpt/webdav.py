@@ -146,17 +146,12 @@ class WebDAVKlient:
             # Config-Flow-Schicht.
             raise f
 
-    async def liste_anfragen(self) -> list[WebDAVDatei]:
-        """PROPFIND, Depth 1, auf den konfigurierten Pfad.
-
-        Gibt nur Dateinamen zurueck, die mit `anfrage_` beginnen und auf
-        `.json` enden -- alles andere ist nicht unsere Sache
-        (z. B. `.DS_Store` von einem Mount).
-        """
+    async def _propfind(self) -> str:
+        """Interner Helfer: holt den PROPFIND-XML-Text (Depth 1)."""
         body = (
             b"<?xml version='1.0' encoding='utf-8'?>"
             b"<d:propfind xmlns:d='DAV:'>"
-            b"<d:prop><d:displayname/></d:prop>"
+            b"<d:prop><d:displayname/><d:getlastmodified/></d:prop>"
             b"</d:propfind>"
         )
         try:
@@ -170,11 +165,24 @@ class WebDAVKlient:
             ) as antwort:
                 if antwort.status not in (207, 200):
                     raise self._status_zu_fehler(antwort.status, "PROPFIND")
-                xml = await antwort.text()
+                return await antwort.text()
         except aiohttp.ClientError as exc:
             raise NetzFehler(f"Verbindung fehlgeschlagen: {exc}") from exc
 
-        return _parse_propfind(xml)
+    async def liste_anfragen(self) -> list[WebDAVDatei]:
+        """PROPFIND, Depth 1 -- liefert nur `anfrage_*.json`."""
+        return _parse_propfind(await self._propfind())
+
+    async def liste_antworten_mit_alter(self) -> list[tuple[str, float]]:
+        """Liefert alle `antwort_*.json` mit ihrem Alter in Sekunden.
+
+        Alter wird aus dem `getlastmodified`-Header berechnet (Server-Uhr;
+        Drift ist egal, solange wir einen grosszuegigen Schwellwert
+        nehmen). Dateien ohne parseable Timestamp werden mit Alter 0
+        gefuehrt (sprich: werden nicht geraeumt).
+        """
+        xml = await self._propfind()
+        return _parse_antworten_mit_alter(xml)
 
     async def hole(self, dateiname: str) -> bytes:
         """GET auf eine Anfrage-Datei."""
@@ -245,8 +253,6 @@ def _parse_propfind(xml: str) -> list[WebDAVDatei]:
     """
     dateien: list[WebDAVDatei] = []
     for treffer in _RE_HREF.findall(xml):
-        # treffer ist ein voller Pfad wie "/ahpt/anfrage_abc.json".
-        # Dateinamen extrahieren und auf AHPT-Muster pruefen.
         name = treffer.rsplit("/", 1)[-1]
         if not name.startswith("anfrage_"):
             continue
@@ -254,3 +260,46 @@ def _parse_propfind(xml: str) -> list[WebDAVDatei]:
             continue
         dateien.append(WebDAVDatei(name=name))
     return dateien
+
+
+_RE_RESPONSE = re.compile(
+    r"<(?:[a-z0-9]+:)?response\b[^>]*>(.*?)</(?:[a-z0-9]+:)?response>",
+    re.IGNORECASE | re.DOTALL,
+)
+_RE_LASTMOD = re.compile(
+    r"<(?:[a-z0-9]+:)?getlastmodified>\s*([^<]+?)\s*</(?:[a-z0-9]+:)?getlastmodified>",
+    re.IGNORECASE,
+)
+
+
+def _parse_antworten_mit_alter(xml: str) -> list[tuple[str, float]]:
+    """Parst multistatus-XML und liefert (name, alter_s) je antwort_*.json.
+
+    Alter wird aus `getlastmodified` berechnet (RFC-1123-Datum). Konnte
+    kein Datum gefunden werden, gilt die Datei als 0 Sekunden alt --
+    dann raeumt sie der Agent sicherheitshalber nicht.
+    """
+    from email.utils import parsedate_to_datetime
+    from datetime import datetime, timezone
+
+    jetzt = datetime.now(timezone.utc)
+    out: list[tuple[str, float]] = []
+    for response_block in _RE_RESPONSE.findall(xml):
+        href_m = _RE_HREF.search(response_block)
+        if href_m is None:
+            continue
+        name = href_m.group(1).rsplit("/", 1)[-1]
+        if not name.startswith("antwort_") or not name.endswith(".json"):
+            continue
+        lastmod_m = _RE_LASTMOD.search(response_block)
+        alter_s = 0.0
+        if lastmod_m is not None:
+            try:
+                dt = parsedate_to_datetime(lastmod_m.group(1))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                alter_s = (jetzt - dt).total_seconds()
+            except (TypeError, ValueError):
+                alter_s = 0.0
+        out.append((name, alter_s))
+    return out

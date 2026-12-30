@@ -38,6 +38,7 @@ from .const import (
     AKTION_DIENST,
     AKTION_ZUSTAND,
     AKTION_ZUSTAENDE,
+    ANTWORT_TTL,
     DIENST_HA,
     DOMAIN,
     KRYPTO_KEINE,
@@ -211,6 +212,38 @@ class AgentLaeufer:
                 return
             await self._verarbeite(datei.name)
 
+        # Verwaiste Antwort-Dateien raeumen: Client hat sie nicht
+        # abgeholt (abgebrochen / Netzfehler / Klartext-Test ohne
+        # DELETE), sie liegen jetzt ewig im WebDAV. Nach ANTWORT_TTL
+        # koennen wir davon ausgehen, dass niemand sie mehr braucht.
+        if not self._stopp.is_set():
+            await self._raeume_verwaiste_antworten()
+
+    async def _raeume_verwaiste_antworten(self) -> None:
+        """Loescht antwort_*.json-Dateien, die aelter als ANTWORT_TTL sind."""
+        try:
+            antworten = await self._klient.liste_antworten_mit_alter()
+        except (NetzFehler, AuthFehler):
+            # Diese Fehler landen im Haupt-Loop; hier still schweigen,
+            # damit die Aufraeum-Pflicht keine Fehler-Spirale erzeugt.
+            return
+        except WebDAVFehler as fehler:
+            _LOGGER.info("PROPFIND fuer Aufraeumen: %s", fehler.nachricht)
+            return
+
+        for name, alter in antworten:
+            if alter <= ANTWORT_TTL:
+                continue
+            try:
+                await self._klient.loesche(name)
+                _LOGGER.info(
+                    "Verwaiste Antwort geraeumt: %s (Alter %.0f s)", name, alter,
+                )
+            except WebDAVFehler as fehler:
+                _LOGGER.info("DELETE verwaist %s: %s", name, fehler.nachricht)
+            if self._stopp.is_set():
+                return
+
     async def _verarbeite(self, dateiname: str) -> None:
         """Eine einzelne anfrage_*.json abhandeln.
 
@@ -263,13 +296,17 @@ class AgentLaeufer:
         marke: str,
         nutzlast: dict[str, Any],
     ) -> bytes:
-        """Klartext-Dispatch: nur ha.zustand, nur wenn freigeschaltet."""
-        if not self._konfig.klartext_lesen_erlaubt:
-            return fehler_antwort(
-                marke,
-                "Klartext-Modus ist nicht aktiviert. Nutze Noise IK oder "
-                "aktiviere 'Klartext-Lesen erlauben' im Options-Flow.",
-            )
+        """Klartext-Dispatch.
+
+        Reihenfolge der Pruefungen WICHTIG:
+        1. Umschlag parsen
+        2. Aktion pruefen -- Noise-Pflicht-Aktionen werden IMMER abgelehnt,
+           unabhaengig von `klartext_lesen_erlaubt`. Sonst wuerde ein Nutzer,
+           der den Klartext-Lesen-Schalter fuer iOS-Shortcuts einschaltet,
+           versehentlich auch ha.dienst-Klartext-Schalten freigeben.
+        3. Fuer die restlichen Aktionen (nur ha.zustand) dann
+           `klartext_lesen_erlaubt` pruefen.
+        """
         try:
             inner = pruefe_dienst_nutzlast(nutzlast)
         except UmschlagFehler as fehler:
@@ -277,10 +314,11 @@ class AgentLaeufer:
 
         if inner.dienst != DIENST_HA:
             return fehler_antwort(marke, f"Dienst `{inner.dienst}` nicht unterstuetzt.")
-        if inner.aktion == AKTION_ZUSTAND:
-            return beantworte_zustand(
-                self._hass, marke, inner.daten, self._konfig.whitelist,
-            )
+
+        # Harte Noise-Pflicht fuer Schalten, Batch-Lesen, Bauplan.
+        # Diese Pruefungen stehen VOR dem klartext_lesen_erlaubt-Check,
+        # damit auch ein aktiver Klartext-Schalter diese Aktionen nicht
+        # freigibt.
         if inner.aktion == AKTION_DIENST:
             return fehler_antwort(
                 marke, "ha.dienst nur ueber Noise IK (kein Klartext erlaubt)."
@@ -289,6 +327,19 @@ class AgentLaeufer:
             return fehler_antwort(
                 marke,
                 f"Aktion `{inner.aktion}` nur ueber Noise IK (kein Klartext erlaubt).",
+            )
+
+        # Erst jetzt den Klartext-Schalter pruefen (gilt nur fuer ha.zustand).
+        if not self._konfig.klartext_lesen_erlaubt:
+            return fehler_antwort(
+                marke,
+                "Klartext-Modus ist nicht aktiviert. Nutze Noise IK oder "
+                "aktiviere 'Klartext-Lesen erlauben' im Options-Flow.",
+            )
+
+        if inner.aktion == AKTION_ZUSTAND:
+            return beantworte_zustand(
+                self._hass, marke, inner.daten, self._konfig.whitelist,
             )
         return fehler_antwort(
             marke, f"Aktion `{inner.aktion}` nicht unterstuetzt."

@@ -12,7 +12,10 @@ from __future__ import annotations
 # aiohttp wird nur als Type importiert; der Modulimport muss trotzdem
 # gehen. In HA-Umgebung ist aiohttp vorhanden; in CI installieren wir
 # aiohttp vor dem Testlauf.
-from custom_components.ahpt.webdav import _parse_propfind
+from custom_components.ahpt.webdav import (
+    _parse_antworten_mit_alter,
+    _parse_propfind,
+)
 
 
 MULTISTATUS_BEISPIEL = """<?xml version="1.0" encoding="utf-8"?>
@@ -78,3 +81,46 @@ def test_parse_propfind_ignoriert_whitespace_in_href():
     )
     dateien = _parse_propfind(xml)
     assert [d.name for d in dateien] == ["anfrage_mit_whitespace.json"]
+
+
+# ------------------------- _parse_antworten_mit_alter (Phase-3-Raeumung)
+
+def test_parse_antworten_mit_alter_findet_antworten():
+    xml = """<?xml version="1.0"?>
+    <d:multistatus xmlns:d="DAV:">
+      <d:response>
+        <d:href>/ahpt/anfrage_abc.json</d:href>
+        <d:propstat><d:prop><d:getlastmodified>Mon, 29 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat>
+      </d:response>
+      <d:response>
+        <d:href>/ahpt/antwort_xy.json</d:href>
+        <d:propstat><d:prop><d:getlastmodified>Mon, 01 Jan 2020 00:00:00 GMT</d:getlastmodified></d:prop></d:propstat>
+      </d:response>
+      <d:response>
+        <d:href>/ahpt/.DS_Store</d:href>
+        <d:propstat><d:prop><d:getlastmodified>Mon, 29 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat>
+      </d:response>
+    </d:multistatus>
+    """
+    eintraege = _parse_antworten_mit_alter(xml)
+    # Nur antwort_* werden gefunden, nicht anfrage_* oder .DS_Store
+    assert len(eintraege) == 1
+    name, alter = eintraege[0]
+    assert name == "antwort_xy.json"
+    # Alter ist gross (Jahre), weil 2020 vs. "jetzt"
+    assert alter > 365 * 24 * 3600
+
+
+def test_parse_antworten_mit_alter_ohne_timestamp_bleibt_null():
+    xml = """<d:multistatus xmlns:d="DAV:">
+      <d:response>
+        <d:href>/ahpt/antwort_ohne_datum.json</d:href>
+      </d:response>
+    </d:multistatus>"""
+    eintraege = _parse_antworten_mit_alter(xml)
+    assert len(eintraege) == 1
+    assert eintraege[0] == ("antwort_ohne_datum.json", 0.0)
+
+
+def test_parse_antworten_mit_alter_leer():
+    assert _parse_antworten_mit_alter("") == []
