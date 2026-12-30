@@ -64,8 +64,8 @@ Aufgeteilt nach Entity-Domain, in dieser Reihenfolge:
 
 ### 2.4 Menue (Drei-Punkte oben rechts)
 
-Drei Eintraege -- zwei davon sind bewusst **nur im Heimnetz
-nutzbar**, mit klarem Grund:
+Zwei Eintraege, beide **nur im Heimnetz nutzbar** -- aus gutem
+Grund jeweils:
 
 * **Dashboard laden** -- **LAN-Only**. Oeffnet eine WebView mit dem
   vollstaendigen Lovelace-Dashboard direkt per HTTP(S) gegen
@@ -74,33 +74,34 @@ nutzbar**, mit klarem Grund:
   (JavaScript-Bundle, Themes, Live-Status aller Entitaeten, oft
   Bilder). Dasselbe ueber AHPT laufen zu lassen wuerde das
   Rendezvous-Konto in Sekunden zuballern und den ganzen
-  Datensparsamkeits-Vorteil von Weg E kaputtmachen. Ausserhalb
-  des LAN ist der Menuepunkt eingegraut mit Hinweis "Dashboard
-  nur im Heimnetz -- wuerde unterwegs zu viel Traffic erzeugen".
+  Datensparsamkeits-Vorteil von Weg E kaputtmachen. Ausserhalb des
+  LAN ist der Menuepunkt eingegraut mit Hinweis "Dashboard nur im
+  Heimnetz -- wuerde unterwegs zu viel Traffic erzeugen".
 
 * **App neu verbinden** -- **LAN-Only**. Startet einen neuen
   Pairing-Durchlauf (neues Client-Keypair, neuer Agent-Pubkey,
   neuer Bauplan-Session-Token). **Grund fuer die
   LAN-Beschraenkung**: Der neue Pairing-QR wird in der HA-
-  Weboberflaeche angezeigt, und dorthin kommt man zuverlaessig
-  nur im Heimnetz (oder per Dashboard-WebView, die wiederum
-  LAN braucht). Ausserhalb eingegraut mit Hinweis "Neu-Verbinden
+  Weboberflaeche angezeigt, und dorthin kommt man zuverlaessig nur
+  im Heimnetz. Ausserhalb eingegraut mit Hinweis "Neu-Verbinden
   braucht Zugriff auf die HA-Weboberflaeche -- geht nur im
   Heimnetz".
 
-* **Bauplan aktualisieren** -- **immer verfuegbar**. Zieht den
-  aktualisierten Bauplan (Raeume, Entities, Aliase) nach einer
-  Konfigurations-Aenderung in HA. Im LAN laeuft das direkt per
-  HTTP in unter einer Sekunde; per AHPT dauert es 3-10 s,
-  passt aber immer in einen Vorgang. **Dieser Punkt ist
-  nicht das Re-Pairing** -- es wird kein neuer Schluessel
-  erzeugt, nur der Bauplan neu geholt.
+**Kein manueller Bauplan-Refresh von unterwegs.** Alle
+Bauplan-aendernden Aktionen (Entity freigeben, Raeume umordnen,
+Aliase anlegen) passieren im HA-OptionsFlow -- und dort sitzt der
+Nutzer per Natur der Sache ohnehin im LAN. Die App prueft deshalb
+beim naechsten LAN-Kontakt automatisch die Bauplan-Versionsnummer
+(billiger `ha.bauplan_version`-Call) und zieht bei Abweichung still
+den neuen Bauplan nach. Keine Ferne-Button-Logik dafuer, kein
+unnoetiger WebDAV-Traffic.
 
 **LAN-Erkennung**: Beim App-Start einen stillen `GET /api/` gegen
 die konfigurierte HA-URL (Timeout 2 s). Erreicht die App HA →
-LAN-Modus (alle drei Menuepunkte voll verfuegbar). Nicht erreicht
-→ Fern-Modus (Dashboard und Neu-Verbinden eingegraut, Bauplan
-aktualisieren laeuft ueber AHPT).
+LAN-Modus (beide Menuepunkte verfuegbar, automatischer
+Bauplan-Versions-Check). Nicht erreicht → Fern-Modus (beide
+Menuepunkte eingegraut, App arbeitet mit dem lokal gespeicherten
+Bauplan).
 
 **LAN-Konfiguration**: Beim Pairing-QR traegt die Integration
 zusaetzlich die interne HA-URL (z. B. `http://192.168.152.30:8123/`)
