@@ -33,3 +33,4 @@ plugins {
 rootProject.name = "AHPT Remote"
 
 include(":app")
+include(":kern")

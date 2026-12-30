@@ -44,6 +44,15 @@ kotlin {
 }
 
 dependencies {
+  // AHPT-Kern (Noise IK + Umschlag + Protokoll)
+  implementation(project(":kern"))
+
+  // WebDAV-Client
+  implementation(libs.okhttp)
+
+  // JSON fuer die Umschlaege
+  implementation(libs.kotlinx.serialization.json)
+
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
