@@ -5,8 +5,30 @@ Abo, ohne VPN-Client -- ueber ein kostenloses WebDAV-Konto (GMX,
 WEB.DE, freenet, HiDrive oder einen eigenen Webspace) als
 zustandslosen Zwischenspeicher.
 
-> **Status: Entwurf, kein Code.** Dieses Repo enthaelt derzeit nur das
-> Scoping-Papier
+## Zugrundeliegendes Protokoll
+
+Diese Integration setzt die **[AHPT/1-Spezifikation](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/AHPT-1-Spec.md)**
+(Freigabefassung 1.0.1 vom 29.12.2026) auf Home Assistant um. AHPT/1 ist
+ein unabhaengig spezifiziertes, implementierungsneutrales Protokoll;
+diese Integration veraendert es nicht, sondern wendet es auf eine
+konkrete HA-Nutzung an.
+
+Weitere Dokumente im Haupt-Repo [`Asymmetric-HTTP-Polling-Tunnel`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel):
+
+* [`AHPT-1-Spec.md`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/AHPT-1-Spec.md)
+  -- die normative Protokoll-Spezifikation (CC BY 4.0, Freigabe 1.0.1).
+* [`ABGRENZUNG.md`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/ABGRENZUNG.md)
+  -- Unterschiede zu Nabu Casa, ngrok, Cloudflare Tunnel, WireGuard,
+  Tailscale, Nextcloud, IMAP, Matrix, Dropbox und HTTP-Polling-Primitiven.
+* [`GESCHICHTE.md`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/GESCHICHTE.md)
+  -- Entstehung und Einordnung in verwandte frueherer Arbeiten
+  (SSH-Reverse, GoToMyPC, ngrok, Comet, BOSH, Reverse HTTP).
+* [`cloud/krypto.py`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/cloud/krypto.py)
+  -- die Noise-IK-Implementierung, die diese Integration 1:1 uebernimmt
+  (gegen die offiziellen Noise-Testvektoren geprueft).
+
+> **Status dieses Repos: Entwurf, kein Code.** Dieses Repo enthaelt
+> derzeit nur das Scoping-Papier
 > [`AHPT-HA-INTEGRATION.md`](AHPT-HA-INTEGRATION.md). Der eigentliche
 > Integrations-Code (`custom_components/ahpt/`) entsteht erst nach
 > Abschluss der Entwurfs-Diskussion. Wer heute installiert, installiert
