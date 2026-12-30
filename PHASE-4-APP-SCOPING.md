@@ -62,7 +62,39 @@ Aufgeteilt nach Entity-Domain, in dieser Reihenfolge:
 * Lang-Tap auf Entity-Zeile: Menue mit "Zu Favoriten", "Verlauf"
   (kuenftig).
 
-### 2.4 Zustands-Caching
+### 2.4 Menue (Drei-Punkte oben rechts)
+
+Zwei Eintraege, beide **nur im Heimnetz nutzbar**:
+
+* **Dashboard laden**: oeffnet eine WebView mit dem vollstaendigen
+  Lovelace-Dashboard (direkter HTTP(S)-Zugriff auf
+  `http://<ha-ip>:8123/`, kein AHPT-Umweg). Nur im LAN -- wenn die
+  App ausserhalb ist, ist der Menuepunkt eingegraut mit Hinweis
+  "Dashboard braucht Heimnetz-Verbindung". So hat der Nutzer die
+  volle HA-UI, wenn er zu Hause ist, und unsere AHPT-Minimal-UI,
+  wenn er unterwegs ist.
+
+* **App neu verbinden**: triggert einen erneuten Bauplan-Sync beim
+  Agent (Raeume, Entities, Aliase). Falls im Heimnetz, laeuft der
+  Sync direkt per HTTP (deutlich schneller als AHPT-Umweg); falls
+  per AHPT, geht auch, dauert aber 10-20 s bei groessen Baueplaenen.
+  Menuepunkt ist immer verfuegbar, aber unter dem LAN-fernen Sync
+  steht ein Hinweis "Direkter Sync braucht Heimnetz-Verbindung,
+  via AHPT dauert es etwas laenger".
+
+**LAN-Erkennung**: Beim App-Start einen stillen `GET /auth/providers`
+oder `/api/` gegen die konfigurierte HA-URL (Timeout 2 s). Erreicht
+die App HA → LAN-Modus (Menuepunkte voll verfuegbar). Nicht
+erreicht → Fern-Modus (Dashboard-Button eingegraut, Neu-Verbinden
+laeuft ueber AHPT).
+
+**LAN-Konfiguration**: Beim Pairing-QR traegt die Integration
+zusaetzlich die interne HA-URL (z. B. `http://192.168.152.30:8123/`)
+und einen **Long-Lived Access Token** (den der Nutzer einmal in HA
+anlegt) mit. Beides wird im Android-KeyStore gespeichert, nie an
+den WebDAV-Server uebertragen.
+
+### 2.5 Zustands-Caching
 
 * Letzter bekannter Zustand jeder Entitaet wird lokal in Room/DataStore
   gespeichert
@@ -273,7 +305,27 @@ Android, oder man nutzt `javax.crypto` (ab Android 8.0 mit AEAD).
 Reine BouncyCastle-Abhaengigkeit ist sauberer -- vermeidet
 API-Level-Fallstricke.
 
-### 5.4 On-Demand-Abruf-Logik
+### 5.4 LAN-Modus
+
+Die App kennt zwei Verbindungswege zu demselben HA:
+
+| Weg | Wann | Was |
+|---|---|---|
+| **Direkt (LAN)** | App erreicht `<ha-url>` ueber HTTP | Volle HA-API via Long-Lived Access Token. Lovelace-WebView + schneller Bauplan-Sync + direkter REST-Call fuer Schalten. |
+| **AHPT (Fern)** | App ausserhalb des Heimnetzes | Noise-IK-verschluesselter Rendezvous ueber WebDAV wie heute. Nur Raum-Kacheln + Favoriten + `ha.dienst` + `ha.zustaende`. |
+
+LAN-Check beim App-Start und beim Oeffnen jedes Raums (billig: ein
+HEAD-Request mit 1 s Timeout, Ergebnis wird 60 s lang gecacht). Je
+Verbindung wird vom Repository-Layer transparent geroutet -- die
+ViewModels wissen nicht, ob gerade LAN oder AHPT antwortet.
+
+Fuer **Dashboard laden** (siehe §2.4) wird eine Compose-WebView
+geoeffnet, die direkt `http://<ha-url>:8123/lovelace/0` laedt. Der
+Access Token wird als `Authorization: Bearer ...`-Header mitgegeben
+oder als `?auth_callback=...`-Query, je nachdem was HA erwartet.
+Standard-Companion-App-Verhalten.
+
+### 5.5 On-Demand-Abruf-Logik
 
 * Beim Raum-Oeffnen: ein `ha.zustaende`-Call mit allen Entitaeten
   dieses Raums
@@ -437,6 +489,12 @@ Diese Phase nicht vor Android-v1.0-Alltagsstabilitaet angehen.
 
 ## 11. Offene Fragen vor Umsetzung
 
+* **Long-Lived Access Token** fuer den LAN-Modus: Der Nutzer muss
+  ihn in HA selbst anlegen (`Profil → Sicherheit →
+  Langzeitzugriffstoken`). Alternativ: OAuth-Flow mit
+  `Redirect-URI`, komplexer, aber smoother. **Empfehlung**: In
+  Phase 4.0 manueller Token (Nutzer kopiert und fuegt ein), weil
+  OAuth-Flow mit WebView-Redirect auf Android fummelig ist.
 * **App-Name**: "AHPT Remote" ist generisch; "AHPT for Home Assistant"
   klingt besser, aber Trademark-Frage. Vorschlag: **"HA Remote
   (AHPT)"** -- Kurzform im Icon-Namen, klarer Herkunftshinweis im
