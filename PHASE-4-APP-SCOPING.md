@@ -406,31 +406,50 @@ Unveraendert gegenueber Phase 3:
 
 ## 7. Repo-Struktur
 
-Zwei Repos:
+**Entscheidung 30.12.2026: Mono-Repo.** Alles, was zur AHPT-HA-
+Integration gehoert, lebt in **einem** Repo: Agent, CLI-Tool, App,
+Scoping, Tests. Die urspruengliche Idee eines zweiten Repos fuer die
+App (siehe fruehere Fassungen dieses Abschnitts) wurde verworfen, weil:
 
-### 7.1 Neu: `Innobytix-IT/homeassistant-ahpt-android`
+- Der App-Transport, die HA-Integration und der Bauplan sind eng
+  gekoppelt; eine Aenderung an einem erfordert fast immer eine
+  Aenderung am anderen. Zwei Repos bedeuten zwei PRs fuer eine
+  logische Aenderung, und die werden unvermeidlich auseinanderlaufen.
+- Ein Issue-Tracker, in dem Nutzer ihre Bugs melden koennen, ist
+  besser als zwei, in denen die Haelfte "sorry wrong repo" ist.
+- Noise-IK-Testvektoren werden einmal gespeichert und in beiden
+  Sprachen (Python + Kotlin) gegen dieselbe Datei getestet.
+- Release-Zyklus: App-Version synchron zur Protokoll-Version,
+  ein Tag `v0.X.Y` zieht beides.
+
+### 7.1 Struktur im bestehenden Repo
 
 ```
-homeassistant-ahpt-android/
+homeassistant-ahpt/
+├── custom_components/ahpt/     # HA-Integration (Python, AGPL-3.0)
+├── tools/                      # CLI-Testwerkzeuge (Python, AGPL-3.0)
+├── tests/                      # JVM/Python-Tests + Noise-Vektoren
+├── app-android/                # Companion-Fork + AHPT-Transport
+│   ├── README.md               # Platzhalter bis zum Fork-Commit
+│   ├── ... (Android-Projekt)   # ab naechster Session
+│   └── LICENSE-FORK            # Apache-2.0 vom Upstream
+├── AHPT-HA-INTEGRATION.md
+├── PHASE-2-SCOPING.md
+├── PHASE-4-APP-SCOPING.md      # dieses Dokument
+├── PHASE-4-COMPANION-APP-PRE-SCOPING.md
 ├── README.md
-├── ARCHITEKTUR.md
-├── LICENSE                 (AGPL-3.0-or-later)
-├── build.gradle.kts
-├── settings.gradle.kts
-├── app/                    (Android-Compose-UI)
-├── core/                   (reine Kotlin-Lib)
-├── tests/                  (JVM-Tests inkl. Noise-Vektoren)
-├── fastlane/               (optional, fuer Play-Store-Veroeffentlichung)
+├── LICENSE                     (AGPL-3.0-or-later fuer eigenen Code)
+├── hacs.json
 └── .github/workflows/
-    ├── test.yml
-    └── build-apk.yml       (APK-Build bei Tag, hangt an GitHub-Releases)
+    ├── hacs-validate.yml       (existiert)
+    └── android-apk.yml         (spaeter, baut APK bei Tag)
 ```
 
-### 7.2 Bestehend: `Innobytix-IT/homeassistant-ahpt`
+### 7.2 HA-Integration: Phase-4-Erweiterungen (bereits ueberwiegend
+      in Woche 1 umgesetzt)
 
-Erweiterungen fuer Phase 4:
-* `custom_components/ahpt/bauplan.py` -- neuer Modul, erzeugt den
-  Bauplan aus HA-API-Daten
+* `custom_components/ahpt/bauplan.py` -- erzeugt den Bauplan aus
+  HA-API-Daten
 * `custom_components/ahpt/auto_aliase.py` -- Auto-Alias-Generator
 * `custom_components/ahpt/dienst_ha.py` -- um `ha.zustaende`-Handler
   erweitert
