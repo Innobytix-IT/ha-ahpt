@@ -50,7 +50,7 @@ Home-Assistant-Nutzer, die:
   ueber eine native Android-App auf einen **definierten Satz** von
   Entitaeten zugreifen wollen,
 * bereit sind, gezielte Reaktion statt flaechigem Live-Dashboard zu
-  akzeptieren (siehe §5),
+  akzeptieren (siehe §6),
 * das Sicherheitsmodell "Ich exponiere EINZELNE Entitaeten, nicht das
   gesamte HA-Frontend" bevorzugen.
 
@@ -62,7 +62,36 @@ Nicht die Zielgruppe:
 * Nutzer, die die Companion-App **ueber die Ferne** weiternutzen wollen --
   sie braucht WebSocket + Push und spricht AHPT nicht.
 
-## 3. Verhaeltnis zu den vorhandenen Zweigen
+## 3. Abgrenzung zu bestehenden HA-Fernzugriffs-Loesungen
+
+Fernzugriff auf Home Assistant ohne offenen Port gibt es in mehreren
+Varianten. Keine davon deckt die Nische ab, die diese Integration
+besetzt -- kein zentraler Dienst, kein Messenger-Konto, kein Abo, kein
+VPN, und trotzdem Ende-zu-Ende-verschluesselt auf einer scharf
+definierten Whitelist.
+
+| Loesung                        | Prinzip | Was sie leistet | Was AHPT anders macht |
+|---                             |---      |---              |---                     |
+| **Nabu Casa**                  | TLS-Tunnel zu Nabu Casas Cloud, HA-Companion-App integriert | vollstaendiges Dashboard, Alexa/Google, Cloud-Backup, TTS | 6,50 EUR/Monat; zentraler Dienst; AHPT ist kostenlos und ohne zentrale Infrastruktur |
+| **Telegram Bot (Polling)**     | HA-internes `telegram_bot` pollt ausgehend Telegrams Server | DS-Lite-tauglich, Whitelist ueber `allowed_chat_ids`, gezielte Befehle und Snapshots | **Keine E2E-Verschluesselung** -- Telegram sieht alle Befehle und Bilder im Klartext; zentraler Messenger-Zwang; Bot-API-Konto noetig |
+| **Externer MQTT-Broker (HiveMQ, eigener VPS)** | HA verbindet sich ausgehend per TLS-MQTT, Mobile-App liest Topics | DS-Lite-tauglich, feingranulare Topic-Freigabe | Spezialisierter Broker-Dienst (Konto oder VPS), keine E2E ggue. Broker; AHPT braucht nur WebDAV ohne Spezial-Software |
+| **Remote Assistant (HACS)**    | SSH-Tunnel zu Remote-REDs Servern + eigene App | voller HA-Fernzugriff ohne Portweiterleitung | ca. 10 USD/Jahr, zentraler Dienst des Anbieters; AHPT ist frei und selbst-gehostet |
+| **Cloudflare Tunnel / ngrok / frp** | Agent-Prozess am HA, der ausgehenden Tunnel zu Tunnel-Dienst offen haelt | voller HA-Zugriff, HTTPS inkl. TLS-Termination beim Anbieter | Spezialisierter Tunnel-Dienst sieht allen Verkehr; tunnelt flaechig statt kuratiert; AHPT exponiert nur Einzel-Entities |
+| **WireGuard / Tailscale**      | VPN auf jedem Client-Geraet | voller HA-Zugriff ueber geschuetzte Leitung | VPN-Client auf jedem Handy noetig, oeffnet oft gleich das ganze Heimnetz; AHPT braucht keinen Client, nur eine WebDAV-App-Anbindung |
+| **Offizielle HA-`webdav`-Integration** | HA sichert Backups auf WebDAV | **ausschliesslich** fuer Backup-Upload, kein bidirektionaler Kanal | Namensaehnlichkeit nicht verwechseln -- unsere Integration nutzt WebDAV als bidirektionalen Rendezvous-Speicher |
+
+Kurz: **AHPT ist die einzige Kombination aus "gewoehnlicher
+WebDAV-Speicher" + "Ende-zu-Ende-Noise-IK (ab Phase 2)" + "scharf
+begrenzte Whitelist statt flaechigem Dashboard" im HA-Umfeld.** Alle
+anderen Loesungen tauschen eine der drei Eigenschaften gegen eine
+andere ein -- meistens die Krypto-Haltung gegen UX-Komfort, oder die
+Selbst-Hoster-Haltung gegen zentralen Dienst.
+
+Die generelle Abgrenzung von AHPT gegenueber Nicht-HA-Loesungen
+(Nextcloud, Dropbox, IMAP, Matrix, ...) steht im Haupt-Repo:
+[`ABGRENZUNG.md`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/ABGRENZUNG.md).
+
+## 4. Verhaeltnis zu den vorhandenen Zweigen
 
 Diese Integration ist **die vierte Verwendung** des AHPT-Protokolls, aber
 das erste in einem eigenen Repo (weil HACS so arbeitet). Sie veraendert
@@ -82,7 +111,7 @@ spaeter ein cloud3003-Handy haette, koennte dasselbe WebDAV-Konto auch
 mit der HACS-Integration teilen -- das sind dann zwei verschiedene Clients
 desselben Agenten.
 
-## 4. Architektur im Groben
+## 5. Architektur im Groben
 
 ```
    +----------------------------+        +------------------------+
@@ -127,7 +156,7 @@ Kompromiss nicht ein. Fuer Clients heisst das:
 * **Android**: native App (Erweiterung von `cloud/android/` im Haupt-Repo).
 * **Desktop / Linux**: CLI-Skript in Python (nutzt dieselben Module wie
   `cloud/ahpt_client.py`).
-* **iOS**: offen (siehe §11), vermutlich Kurzbefehle-App fuer rein-lesende
+* **iOS**: offen (siehe §12), vermutlich Kurzbefehle-App fuer rein-lesende
   Faelle ohne Noise und spaeter eine eigene App.
 * **Im lokalen WLAN**: die normale Home-Assistant-Companion-App, wie
   gewohnt. AHPT ist nur fuer den Weg von ausserhalb.
@@ -140,10 +169,10 @@ Dabei sind die drei Pfeile:
 2. **Client -> WebDAV**: `PUT` einer `anfrage_<marke>.json`, dann `GET`
    auf `antwort_<marke>.json` bis sie auftaucht oder die Marke verfaellt.
 3. **Zwischen den beiden**: nichts. Der WebDAV-Hoster sieht nur
-   Dateien, kennt keinen der beiden Beteiligten. Mit Noise IK (§8) sieht
+   Dateien, kennt keinen der beiden Beteiligten. Mit Noise IK (§9) sieht
    er zudem keinen lesbaren Inhalt.
 
-## 5. Betriebsmodi
+## 6. Betriebsmodi
 
 Die Integration stellt in HA drei Dienst-Typen bereit, nach Risiko
 gestuft.
@@ -203,7 +232,7 @@ Der Client ruft eine **vordefinierte, gemappte Aktion** auf. Nicht etwa
 ```
 
 Das `gueltig_bis` ist Pflicht und wird vom Agenten mit +/- 30 s Toleranz
-gegen die eigene Uhr geprueft (siehe §8). Es entschaerft den Fall, dass
+gegen die eigene Uhr geprueft (siehe §9). Es entschaerft den Fall, dass
 der Replay-Schutz nach einem HA-Neustart sein RAM-Gedaechtnis verloren
 hat.
 
@@ -226,12 +255,12 @@ Der Client holt ein Einzelbild einer Kamera, die in HA registriert ist
 100-300 KB, als Base64 im `inhalt`-Feld mit `inhalt_typ: "base64"`.
 
 Fuer Serien von Snapshots (kurzer Live-Blick auf die Haustuer):
-siehe §9. In der Startfassung reicht der einfache "pro Anfrage ein Bild".
+siehe §10. In der Startfassung reicht der einfache "pro Anfrage ein Bild".
 
 Pflicht fuer diesen Modus: **Noise IK**. Begruendung: Bilder aus dem
 eigenen Haus gehoeren nicht als Klartext auf einen fremden Webspace.
 
-## 6. Was aus `cloud/` uebernommen wird
+## 7. Was aus `cloud/` uebernommen wird
 
 Die wichtige Ersparnis: Kryptografie, Transport und JavaScript-Pendant
 existieren bereits im AHPT-Haupt-Repo und sind getestet.
@@ -256,7 +285,7 @@ HA-spezifisch).
 Die Abhaengigkeit auf `cryptography` ist in HA ohnehin Pflicht -- kein
 HACS-Problem (`hassfest` haekelt nichts an), keine Zusatz-Last.
 
-## 7. Was in dieser Integration neu entsteht
+## 8. Was in dieser Integration neu entsteht
 
 | Komponente | Zweck | Aufwand |
 |---|---|---|
@@ -266,9 +295,9 @@ HACS-Problem (`hassfest` haekelt nichts an), keine Zusatz-Last.
 | `services.yaml` | HA-Services zum Zur-Verfuegung-Stellen (`ahpt.whitelist_reload`, `ahpt.pair_new_client`) | gering |
 | `strings.json` + `translations/de.json` + `translations/en.json` | mehrsprachige UI | gering |
 | `manifest.json` + `hacs.json` | Integrations-Metadaten | formal |
-| **Android-App-Erweiterung** im Haupt-Repo | Gegenstueck fuer den Client | gross, siehe §10 |
+| **Android-App-Erweiterung** im Haupt-Repo | Gegenstueck fuer den Client | gross, siehe §11 |
 
-## 8. Sicherheitsmodell
+## 9. Sicherheitsmodell
 
 Die harten Regeln, die der Code durchsetzen muss:
 
@@ -316,7 +345,7 @@ Was damit *nicht* abgedeckt ist, und ausdruecklich zur Kenntnis gehoert:
   Nutzlast einen `gueltig_bis`-Zeitstempel tragen, der im Dienst-Alias
   geprueft wird.
 
-## 9. Kamera-Snapshots: einzelbild, serie, lease
+## 10. Kamera-Snapshots: einzelbild, serie, lease
 
 Gemini hat zurecht beobachtet: Weil der WebDAV-Durchsatz typischer Gratis-
 Konten bei 5-10 Requests/s liegt und ein Kamerabild 100-300 KB wiegt, ist
@@ -351,7 +380,7 @@ frame_<marke>_<seq>_<disk>.json
 mit `disk = ersten 4 Hexzeichen von sha256(marke || "|" || seq)`
 (dieselbe Regel wie fuer AHPT/1-Stuecke in §4.4.2 der Spec, damit
 `mod_speling` und `FileETag MTime Size` keinen Schaden anrichten).
-Dateiendung `.json`, weil Kamerabilder per §5.3 Noise-IK-pflichtig sind
+Dateiendung `.json`, weil Kamerabilder per §6.3 Noise-IK-pflichtig sind
 und der Inhalt daher ein verschluesselter Umschlag mit Base64-Nutzlast
 ist, kein rohes JPEG.
 
@@ -380,7 +409,7 @@ Antworten, Verlaengerung, Abbruch.
 Traffic in der Praxis stoert. Option C ist eine Protokoll-Diskussion,
 die ins Haupt-Repo gehoert, nicht hierher.
 
-## 10. Repo-Struktur
+## 11. Repo-Struktur
 
 Diese Integration liegt in ihrem eigenen GitHub-Repo, damit HACS sie
 findet. Erwartete Struktur:
@@ -396,7 +425,7 @@ homeassistant-ahpt/
 │       ├── __init__.py
 │       ├── manifest.json
 │       ├── config_flow.py
-│       ├── agent_task.py     (statt coordinator.py; siehe §7)
+│       ├── agent_task.py     (statt coordinator.py; siehe §8)
 │       ├── whitelist.py
 │       ├── krypto.py         (aus cloud/ uebernommen)
 │       ├── strings.json
@@ -411,7 +440,7 @@ homeassistant-ahpt/
 
 ### Clients (keine Browser-PWA)
 
-Wie in §4 begruendet gibt es **keine Browser-PWA** als Standardweg, weil
+Wie in §5 begruendet gibt es **keine Browser-PWA** als Standardweg, weil
 CORS gegen WebDAV das verhindert und ein PHP-Vermittler-Workaround das
 "kein eigener Dienst"-Versprechen bricht. Statt dessen:
 
@@ -453,7 +482,7 @@ CORS gegen WebDAV das verhindert und ein PHP-Vermittler-Workaround das
   AHPT-Krypto-Modells auf einer Plattform ohne beliebige
   Hintergrund-Rechnung.
 
-## 11. Was NICHT in Scope ist
+## 12. Was NICHT in Scope ist
 
 * **Browser-PWA als direkter WebDAV-Client**. CORS blockiert jeden
   `fetch()` mit `Authorization`-Header an einen fremden Hoster, und ein
@@ -464,7 +493,7 @@ CORS gegen WebDAV das verhindert und ein PHP-Vermittler-Workaround das
   das aber nicht ausdruecklich.
 * **Companion-App-Unterstuetzung**. Die offizielle Home Assistant
   Companion App spricht kein AHPT. Dafuer waere ein Fork oder ein
-  lokaler Proxy-Mode noetig -- beides nicht hier (siehe §14 fuer die
+  lokaler Proxy-Mode noetig -- beides nicht hier (siehe §15 fuer die
   Fern-Perspektive).
 * **Volle Lovelace-Dashboards ueber die Ferne**. Zu polling-fremd. Wer
   das will, nimmt Nabu Casa oder WireGuard.
@@ -482,7 +511,7 @@ CORS gegen WebDAV das verhindert und ein PHP-Vermittler-Workaround das
 * **AHPT-Protokoll-Aenderungen**. AHPT/1 bleibt wie es ist. Wenn fuer
   Streaming AHPT/1.1 noetig wird, passiert das im Haupt-Repo, nicht hier.
 
-## 12. Fahrplan
+## 13. Fahrplan
 
 Grobe Phasen, in sich geschlossen:
 
@@ -519,7 +548,7 @@ Grobe Phasen, in sich geschlossen:
 Jede Phase ist ein Release. Keine Phase blockiert die naechste komplett --
 Phase 3 geht auch ohne Phase 4.
 
-## 13. Offene Fragen
+## 14. Offene Fragen
 
 Bewusst nicht entschieden, weil erst in der Umsetzung klar:
 
@@ -538,7 +567,7 @@ Bewusst nicht entschieden, weil erst in der Umsetzung klar:
   (konsistent mit `cloud/android/`); die Frage stellt sich erst ab
   Phase 4.
 
-## 14. Perspektive: die offizielle Companion-App ueber AHPT
+## 15. Perspektive: die offizielle Companion-App ueber AHPT
 
 Ausdruecklich NICHT im Scope dieses Scoping-Dokuments, aber zu
 realistisch, um es ganz zu verschweigen:
@@ -592,7 +621,7 @@ liefert einen Browser-Zugang, der die wichtigen Alltags-Aktionen
 abdeckt -- und das ist bereits mehr, als Nutzer hinter CG-NAT heute
 ohne Abo haben.
 
-## 15. Lizenz
+## 16. Lizenz
 
 Code: AGPL-3.0-or-later (wie alle Implementierungen im AHPT-Projekt).
 Dokumente in diesem Repo: CC BY 4.0, wie im Haupt-Repo.

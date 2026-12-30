@@ -36,7 +36,7 @@ Weitere Dokumente im Haupt-Repo [`Asymmetric-HTTP-Polling-Tunnel`](https://githu
 > keine YAML-Eintraege noetig) ueber ein WebDAV-Konto abfragen.
 > Schalten, Noise-IK-Verschluesselung, Kamera-Snapshots und
 > App-Clients folgen in den naechsten Phasen -- siehe
-> [`AHPT-HA-INTEGRATION.md` §12](AHPT-HA-INTEGRATION.md#12-fahrplan).
+> [`AHPT-HA-INTEGRATION.md` §13](AHPT-HA-INTEGRATION.md#13-fahrplan).
 
 ## Was dieses Projekt ist
 
@@ -106,11 +106,11 @@ Eine Browser-PWA ist **ausdruecklich nicht** der Weg: CORS gegen fremde
 WebDAV-Server (GMX, WEB.DE, freenet, HiDrive) blockiert `fetch()` mit
 `Authorization`-Header grundsaetzlich, und ein PHP-Vermittler als
 Workaround wuerde einen eigenen Webspace zur Pflicht machen. Siehe
-[AHPT-HA-INTEGRATION.md §4](AHPT-HA-INTEGRATION.md#4-architektur-im-groben).
+[AHPT-HA-INTEGRATION.md §5](AHPT-HA-INTEGRATION.md#5-architektur-im-groben).
 
 ## Fahrplan
 
-Siehe [`AHPT-HA-INTEGRATION.md` §12](AHPT-HA-INTEGRATION.md#12-fahrplan).
+Siehe [`AHPT-HA-INTEGRATION.md` §13](AHPT-HA-INTEGRATION.md#13-fahrplan).
 Kurzform:
 
 * **Phase 1 (2-3 Wochen Teilzeit)**: Lesen, Klartext, MVP (Test mit `curl`).
