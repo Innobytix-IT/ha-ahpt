@@ -24,6 +24,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant, State
 
+from .const import MAX_FRAGE
 from .umschlag import baue_antwort, fehler_antwort
 
 _LOGGER = logging.getLogger(__name__)
@@ -133,4 +134,98 @@ def _nutzlast_fehler(text: str) -> dict[str, Any]:
         "quelle": "homeassistant",
         "inhalt_typ": "text",
         "inhalt": text,
+    }
+
+
+# ---------------------------------------------------- Phase 4
+
+# Harte Obergrenze fuer die Anzahl Entities in einer ha.zustaende-Anfrage.
+# Nicht nur wegen MAX_FRAGE (der Umschlag selbst wird schon vorher gedeckelt),
+# sondern auch damit niemand 1000 entity_ids schickt und damit die HA-API
+# ueberlastet.
+MAX_BATCH_ENTITIES = 100
+
+
+def beantworte_zustaende(
+    hass: HomeAssistant,
+    marke: str,
+    daten: dict[str, Any],
+    whitelist: set[str],
+) -> dict[str, Any]:
+    """Batch-Antwort fuer `ha.zustaende` (Phase 4).
+
+    Gibt die aktuellen Zustaende mehrerer Entities in einem Vorgang
+    zurueck -- die Phase-4-App nutzt das beim Oeffnen eines Raums,
+    um nicht pro Entity einen separaten Vorgang fahren zu muessen.
+
+    Entities, die nicht in der Whitelist stehen oder nicht existieren,
+    erscheinen in der Antwort einfach NICHT (nicht als `null`). So
+    kann die App aus der Antwort keine Rueckschluesse auf nicht
+    freigegebene Entities ziehen.
+
+    Gibt das Nutzlast-*Objekt* zurueck; die Umschlag-Verpackung uebernimmt
+    agent.py (fuer Noise-Modus brauchen wir nur die nackte Nutzlast).
+    """
+    entity_ids = daten.get("entity_ids")
+    if not isinstance(entity_ids, list):
+        return _nutzlast_fehler("Feld `entity_ids` fehlt oder ist keine Liste.")
+    if not all(isinstance(e, str) for e in entity_ids):
+        return _nutzlast_fehler("`entity_ids` muss ausschliesslich Strings enthalten.")
+    if len(entity_ids) > MAX_BATCH_ENTITIES:
+        return _nutzlast_fehler(
+            f"Zu viele entity_ids ({len(entity_ids)}, Maximum {MAX_BATCH_ENTITIES}). "
+            "App muss die Liste in mehrere Vorgaenge splitten.",
+        )
+
+    ergebnis: dict[str, Any] = {}
+    for entity_id in entity_ids:
+        if entity_id not in whitelist:
+            continue  # nicht freigegeben -> stillschweigend weglassen
+        state: State | None = hass.states.get(entity_id)
+        if state is None:
+            continue  # nicht vorhanden -> weglassen
+        ergebnis[entity_id] = {
+            "state": state.state,
+            "attributes": dict(state.attributes),
+            "last_changed": state.last_changed.isoformat(),
+            "last_updated": state.last_updated.isoformat(),
+        }
+
+    return {
+        "gefunden": True,
+        "titel": f"{len(ergebnis)} Zustaende",
+        "quelle": "homeassistant",
+        "inhalt_typ": "text",
+        "inhalt": json.dumps(ergebnis, ensure_ascii=False),
+    }
+
+
+def beantworte_bauplan(bauplan_dict: dict[str, Any]) -> dict[str, Any]:
+    """Verpackt den vorbereiteten Bauplan als Nutzlast-Objekt.
+
+    Der Bauplan wird in __init__.py per `erzeuge_bauplan()` aus
+    bauplan.py erzeugt (braucht HA-Registries) und hier nur noch in
+    das AHPT/1-Antwortschema gelegt.
+    """
+    return {
+        "gefunden": True,
+        "titel": "Bauplan",
+        "quelle": "homeassistant",
+        "inhalt_typ": "text",
+        "inhalt": json.dumps(bauplan_dict, ensure_ascii=False),
+    }
+
+
+def beantworte_bauplan_version(bauplan_version: int) -> dict[str, Any]:
+    """Billiger Versions-Check: nur die Versionsnummer, nicht der ganze Bauplan.
+
+    Wird von der App beim LAN-Kontakt gerufen, um zu entscheiden, ob
+    ein neuer Bauplan noetig ist.
+    """
+    return {
+        "gefunden": True,
+        "titel": "Bauplan-Version",
+        "quelle": "homeassistant",
+        "inhalt_typ": "text",
+        "inhalt": json.dumps({"bauplan_version": str(bauplan_version)}),
     }

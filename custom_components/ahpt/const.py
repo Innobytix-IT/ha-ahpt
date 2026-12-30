@@ -132,9 +132,16 @@ TS_TOLERANZ_VERGANGENHEIT: Final = 120.0       # Sekunden, s. PHASE-2-SCOPING §
 TS_TOLERANZ_ZUKUNFT: Final = 30.0              # Sekunden
 
 DIENST_HA: Final = "ha"
-AKTION_ZUSTAND: Final = "zustand"
+AKTION_ZUSTAND: Final = "zustand"              # Einzelne Entity
+AKTION_ZUSTAENDE: Final = "zustaende"          # Phase 4: Batch, nur Noise
 AKTION_DIENST: Final = "dienst"                # Phase 3
-# Phase 4: AKTION_SNAPSHOT = "snapshot"
+AKTION_BAUPLAN: Final = "bauplan"              # Phase 4: Raum/Entity/Alias-Export, nur Noise
+AKTION_BAUPLAN_VERSION: Final = "bauplan_version"  # Phase 4: billiger Check
+# Phase 4b: AKTION_SNAPSHOT = "snapshot"
+
+# Phase-4-Options-Keys (zusaetzlich zu CONF_ENTITIES/CONF_ALIASE/...)
+CONF_BAUPLAN_VERSION: Final = "bauplan_version"
+CONF_SERVER_NAME: Final = "server_name"
 
 # Options-Keys (zusaetzlich zu CONF_ENTITIES)
 CONF_CLIENT_PUBKEYS: Final = "client_pubkeys"

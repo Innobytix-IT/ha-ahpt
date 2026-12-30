@@ -33,8 +33,11 @@ from homeassistant.helpers import issue_registry as ir
 
 from .agent_keys import AgentKeypair
 from .const import (
+    AKTION_BAUPLAN,
+    AKTION_BAUPLAN_VERSION,
     AKTION_DIENST,
     AKTION_ZUSTAND,
+    AKTION_ZUSTAENDE,
     DIENST_HA,
     DOMAIN,
     KRYPTO_KEINE,
@@ -43,7 +46,13 @@ from .const import (
     PRAEFIX_ANFRAGE,
     PRAEFIX_ANTWORT,
 )
-from .dienst_ha import beantworte_dienst, beantworte_zustand
+from .dienst_ha import (
+    beantworte_bauplan,
+    beantworte_bauplan_version,
+    beantworte_dienst,
+    beantworte_zustaende,
+    beantworte_zustand,
+)
 from .noise_schicht import (
     NoiseAbgelehnt,
     entschluessele_anfrage,
@@ -77,6 +86,9 @@ class AgentKonfig:
     client_pubkeys: set[bytes] = field(default_factory=set)
     aliase: dict[str, dict[str, Any]] = field(default_factory=dict)
     klartext_lesen_erlaubt: bool = False
+    # Phase 4: Bauplan-Daten + Versionszaehler
+    bauplan_version: int = 1
+    server_name: str = "Home Assistant"
 
 
 @dataclass(slots=True)
@@ -273,6 +285,11 @@ class AgentLaeufer:
             return fehler_antwort(
                 marke, "ha.dienst nur ueber Noise IK (kein Klartext erlaubt)."
             )
+        if inner.aktion in (AKTION_ZUSTAENDE, AKTION_BAUPLAN, AKTION_BAUPLAN_VERSION):
+            return fehler_antwort(
+                marke,
+                f"Aktion `{inner.aktion}` nur ueber Noise IK (kein Klartext erlaubt).",
+            )
         return fehler_antwort(
             marke, f"Aktion `{inner.aktion}` nicht unterstuetzt."
         )
@@ -349,10 +366,31 @@ class AgentLaeufer:
             # zurueck -- wir brauchen hier aber nur das nutzlast-Objekt.
             return _nutzlast_aus_umschlag_bytes(bytes_antwort)
 
+        if inner.aktion == AKTION_ZUSTAENDE:  # Phase 4 Batch
+            return beantworte_zustaende(
+                self._hass, marke, inner.daten, self._konfig.whitelist,
+            )
+
         if inner.aktion == AKTION_DIENST:
             return await beantworte_dienst(
                 self._hass, marke, inner.daten, self._konfig.aliase,
             )
+
+        if inner.aktion == AKTION_BAUPLAN:  # Phase 4 vollstaendiger Bauplan
+            # Zur Laufzeit erst den aktuellen Bauplan holen (dadurch
+            # bekommt die App immer den neuesten Stand bei Pairing/Refresh).
+            from .bauplan import erzeuge_bauplan  # lazy, braucht HA-Registries
+            bauplan_dict = erzeuge_bauplan(
+                self._hass,
+                whitelist=self._konfig.whitelist,
+                aliase=self._konfig.aliase,
+                bauplan_version=self._konfig.bauplan_version,
+                server_name=self._konfig.server_name,
+            )
+            return beantworte_bauplan(bauplan_dict)
+
+        if inner.aktion == AKTION_BAUPLAN_VERSION:  # Phase 4 billiger Check
+            return beantworte_bauplan_version(self._konfig.bauplan_version)
 
         return _nutzlast_fehler(f"Aktion `{inner.aktion}` nicht unterstuetzt.")
 

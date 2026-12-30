@@ -30,8 +30,10 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .agent import AgentKonfig, AgentLaeufer
 from .agent_keys import KeypairVerwalter
+from .auto_aliase import erzeuge_aliase_fuer_liste
 from .const import (
     CONF_ALIASE,
+    CONF_BAUPLAN_VERSION,
     CONF_BENUTZER,
     CONF_CLIENT_PUBKEYS,
     CONF_ENTITIES,
@@ -39,6 +41,7 @@ from .const import (
     CONF_PASSWORT,
     CONF_PFAD,
     CONF_POLL_ABSTAND,
+    CONF_SERVER_NAME,
     CONF_WEBDAV_URL,
     DOMAIN,
     POLL_ABSTAND_STANDARD,
@@ -100,6 +103,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         klartext_lesen_erlaubt=bool(
             optionen.get(CONF_KLARTEXT_LESEN_ERLAUBT, False)
         ),
+        # Phase 4
+        bauplan_version=int(optionen.get(CONF_BAUPLAN_VERSION, 1)),
+        server_name=str(
+            optionen.get(CONF_SERVER_NAME, hass.config.location_name or "Home Assistant")
+        ),
     )
     laeufer = AgentLaeufer(
         hass=hass,
@@ -124,6 +132,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Options haben sich geaendert.
+
+    Vor dem Reload ziehen wir noch zwei Dinge nach, die die App als
+    Bauplan sehen soll (Phase 4):
+    * Fehlende Auto-Aliase fuer die aktuelle Entity-Whitelist anlegen
+    * Bauplan-Versionsnummer inkrementieren, damit die App beim
+      naechsten LAN-Kontakt den neuen Bauplan abholt.
+    """
+    aktualisiert = _auto_aliase_und_bauplan_version_pflegen(hass, entry)
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -131,6 +148,39 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     bucket = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     if bucket is not None:
         bucket["laeufer"].stopp()
+    return True
+
+
+def _auto_aliase_und_bauplan_version_pflegen(
+    hass: HomeAssistant, entry: ConfigEntry,
+) -> bool:
+    """Pflegt Auto-Aliase + inkrementiert Bauplan-Version in Options.
+
+    Wird vor jedem Reload aufgerufen. Bestehende manuelle Aliase (ohne
+    `auto: true`-Flag) bleiben unberuehrt; Auto-Aliase werden frisch
+    aus der aktuellen Whitelist erzeugt.
+
+    Gibt True zurueck, wenn tatsaechlich etwas geaendert wurde, sonst
+    False (dann ist der Reload "umsonst", aber das kostet nichts).
+    """
+    optionen = entry.options or {}
+    whitelist = optionen.get(CONF_ENTITIES, [])
+    alte_aliase = optionen.get(CONF_ALIASE, {}) or {}
+
+    neue_aliase = erzeuge_aliase_fuer_liste(whitelist, alte_aliase)
+    alte_version = int(optionen.get(CONF_BAUPLAN_VERSION, 1))
+
+    # Nur dann hochzaehlen, wenn sich wirklich etwas aendert.
+    aliase_gleich = neue_aliase == alte_aliase
+    if aliase_gleich:
+        return False
+
+    neue_optionen = {
+        **optionen,
+        CONF_ALIASE: neue_aliase,
+        CONF_BAUPLAN_VERSION: alte_version + 1,
+    }
+    hass.config_entries.async_update_entry(entry, options=neue_optionen)
     return True
 
 
