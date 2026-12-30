@@ -1,4 +1,8 @@
-# AHPT fuer Home Assistant
+<p align="center">
+  <img src="custom_components/ahpt/icon.png" alt="AHPT Remote" width="160" height="160">
+</p>
+
+<h1 align="center">AHPT fuer Home Assistant</h1>
 
 Fernzugriff auf Home Assistant ohne Port-Weiterleitung, ohne eigenes
 Abo, ohne VPN-Client -- ueber **jeden RFC-4918-konformen WebDAV-Server**
