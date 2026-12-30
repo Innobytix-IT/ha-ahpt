@@ -64,29 +64,43 @@ Aufgeteilt nach Entity-Domain, in dieser Reihenfolge:
 
 ### 2.4 Menue (Drei-Punkte oben rechts)
 
-Zwei Eintraege, beide **nur im Heimnetz nutzbar**:
+Drei Eintraege -- zwei davon sind bewusst **nur im Heimnetz
+nutzbar**, mit klarem Grund:
 
-* **Dashboard laden**: oeffnet eine WebView mit dem vollstaendigen
-  Lovelace-Dashboard (direkter HTTP(S)-Zugriff auf
-  `http://<ha-ip>:8123/`, kein AHPT-Umweg). Nur im LAN -- wenn die
-  App ausserhalb ist, ist der Menuepunkt eingegraut mit Hinweis
-  "Dashboard braucht Heimnetz-Verbindung". So hat der Nutzer die
-  volle HA-UI, wenn er zu Hause ist, und unsere AHPT-Minimal-UI,
-  wenn er unterwegs ist.
+* **Dashboard laden** -- **LAN-Only**. Oeffnet eine WebView mit dem
+  vollstaendigen Lovelace-Dashboard direkt per HTTP(S) gegen
+  `http://<ha-ip>:8123/`. **Grund fuer die LAN-Beschraenkung**:
+  Lovelace zieht pro Seite mehrere hundert KB bis Megabytes
+  (JavaScript-Bundle, Themes, Live-Status aller Entitaeten, oft
+  Bilder). Dasselbe ueber AHPT laufen zu lassen wuerde das
+  Rendezvous-Konto in Sekunden zuballern und den ganzen
+  Datensparsamkeits-Vorteil von Weg E kaputtmachen. Ausserhalb
+  des LAN ist der Menuepunkt eingegraut mit Hinweis "Dashboard
+  nur im Heimnetz -- wuerde unterwegs zu viel Traffic erzeugen".
 
-* **App neu verbinden**: triggert einen erneuten Bauplan-Sync beim
-  Agent (Raeume, Entities, Aliase). Falls im Heimnetz, laeuft der
-  Sync direkt per HTTP (deutlich schneller als AHPT-Umweg); falls
-  per AHPT, geht auch, dauert aber 10-20 s bei groessen Baueplaenen.
-  Menuepunkt ist immer verfuegbar, aber unter dem LAN-fernen Sync
-  steht ein Hinweis "Direkter Sync braucht Heimnetz-Verbindung,
-  via AHPT dauert es etwas laenger".
+* **App neu verbinden** -- **LAN-Only**. Startet einen neuen
+  Pairing-Durchlauf (neues Client-Keypair, neuer Agent-Pubkey,
+  neuer Bauplan-Session-Token). **Grund fuer die
+  LAN-Beschraenkung**: Der neue Pairing-QR wird in der HA-
+  Weboberflaeche angezeigt, und dorthin kommt man zuverlaessig
+  nur im Heimnetz (oder per Dashboard-WebView, die wiederum
+  LAN braucht). Ausserhalb eingegraut mit Hinweis "Neu-Verbinden
+  braucht Zugriff auf die HA-Weboberflaeche -- geht nur im
+  Heimnetz".
 
-**LAN-Erkennung**: Beim App-Start einen stillen `GET /auth/providers`
-oder `/api/` gegen die konfigurierte HA-URL (Timeout 2 s). Erreicht
-die App HA → LAN-Modus (Menuepunkte voll verfuegbar). Nicht
-erreicht → Fern-Modus (Dashboard-Button eingegraut, Neu-Verbinden
-laeuft ueber AHPT).
+* **Bauplan aktualisieren** -- **immer verfuegbar**. Zieht den
+  aktualisierten Bauplan (Raeume, Entities, Aliase) nach einer
+  Konfigurations-Aenderung in HA. Im LAN laeuft das direkt per
+  HTTP in unter einer Sekunde; per AHPT dauert es 3-10 s,
+  passt aber immer in einen Vorgang. **Dieser Punkt ist
+  nicht das Re-Pairing** -- es wird kein neuer Schluessel
+  erzeugt, nur der Bauplan neu geholt.
+
+**LAN-Erkennung**: Beim App-Start einen stillen `GET /api/` gegen
+die konfigurierte HA-URL (Timeout 2 s). Erreicht die App HA →
+LAN-Modus (alle drei Menuepunkte voll verfuegbar). Nicht erreicht
+→ Fern-Modus (Dashboard und Neu-Verbinden eingegraut, Bauplan
+aktualisieren laeuft ueber AHPT).
 
 **LAN-Konfiguration**: Beim Pairing-QR traegt die Integration
 zusaetzlich die interne HA-URL (z. B. `http://192.168.152.30:8123/`)
