@@ -47,7 +47,7 @@ add_alias:
         text:
     target:
       name: Target
-      description: z.B. {"entity_id": "switch.wohnzimmer_steckdose_1"}
+      description: 'z.B. {"entity_id": "switch.wohnzimmer_steckdose_1"}'
       required: false
       selector:
         object:
