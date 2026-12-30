@@ -37,10 +37,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Allowed entities",
-        "description": "Pick the entities that may be read via AHPT from outside. Everything else stays unreachable -- even if a client knows the entity_id.",
+        "title": "AHPT settings",
+        "description": "Adjust the allowed entities, polling cadence and night pause. Cadence values are in seconds; leave both night-pause fields empty to disable the pause.",
         "data": {
-          "entities": "Allowed entities"
+          "entities": "Allowed entities",
+          "poll_abstand": "Active cadence (s) - minimum 3",
+          "poll_abstand_ruhe": "Idle cadence (s) - minimum 3, applied after the inactivity threshold",
+          "inaktiv_schwelle": "Switch to idle cadence after X seconds without traffic (0 = off)",
+          "nacht_von": "Night pause from (optional, e.g. 22:00)",
+          "nacht_bis": "Night pause until (optional, e.g. 06:00)"
         }
       }
     }

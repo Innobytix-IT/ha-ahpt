@@ -41,10 +41,16 @@ from .const import (
     CONF_PASSWORT,
     CONF_PFAD,
     CONF_POLL_ABSTAND,
+    CONF_POLL_ABSTAND_RUHE,
+    CONF_INAKTIV_SCHWELLE,
+    CONF_NACHT_VON,
+    CONF_NACHT_BIS,
     CONF_SERVER_NAME,
     CONF_WEBDAV_URL,
     DOMAIN,
     POLL_ABSTAND_STANDARD,
+    POLL_ABSTAND_RUHE_STANDARD,
+    INAKTIV_SCHWELLE_STANDARD,
 )
 from .noise_schicht import pubkey_aus_text
 from .replay_cache import PersistenterReplayCache
@@ -94,10 +100,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         whitelist=set(
             optionen.get(CONF_ENTITIES, daten.get(CONF_ENTITIES, []))
         ),
-        poll_abstand=optionen.get(
+        poll_abstand=max(3.0, float(optionen.get(
             CONF_POLL_ABSTAND,
             daten.get(CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD),
-        ),
+        ))),
+        poll_abstand_ruhe=max(3.0, float(optionen.get(
+            CONF_POLL_ABSTAND_RUHE,
+            POLL_ABSTAND_RUHE_STANDARD,
+        ))),
+        inaktiv_schwelle=max(0.0, float(optionen.get(
+            CONF_INAKTIV_SCHWELLE,
+            INAKTIV_SCHWELLE_STANDARD,
+        ))),
+        nacht_von=str(optionen.get(CONF_NACHT_VON, "") or ""),
+        nacht_bis=str(optionen.get(CONF_NACHT_BIS, "") or ""),
         client_pubkeys=client_pubkeys,
         aliase=dict(optionen.get(CONF_ALIASE, {})),
         klartext_lesen_erlaubt=bool(

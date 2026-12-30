@@ -16,7 +16,9 @@ DOMAIN: Final = "ahpt"
 
 # Protokoll-Konstanten, siehe AHPT-1-Spec.md §8.
 # Hier als Vorgabe, im config_flow fuer Fortgeschrittene aenderbar.
-POLL_ABSTAND_STANDARD: Final = 3.0            # Sekunden zwischen PROPFIND
+POLL_ABSTAND_STANDARD: Final = 3.0            # Sekunden zwischen PROPFIND im Aktivmodus
+POLL_ABSTAND_RUHE_STANDARD: Final = 15.0      # Sekunden zwischen PROPFIND im Ruhemodus
+INAKTIV_SCHWELLE_STANDARD: Final = 120.0      # Sekunden ohne Verkehr -> Ruhemodus
 MARKE_TTL: Final = 120.0                       # Sekunden, bis Marken verfallen
 ANTWORT_TTL: Final = 120.0                     # Sekunden, antwort-Datei leben darf
 ANTWORT_ALTLAST_SCHWELLE: Final = 600.0        # Sekunden, ab wann getlastmodified-Altlasten geraeumt werden (nach HA-Neustart)
@@ -33,6 +35,14 @@ CONF_PASSWORT: Final = "passwort"
 CONF_PFAD: Final = "pfad"
 CONF_ENTITIES: Final = "entities"
 CONF_POLL_ABSTAND: Final = "poll_abstand"
+CONF_POLL_ABSTAND_RUHE: Final = "poll_abstand_ruhe"
+CONF_INAKTIV_SCHWELLE: Final = "inaktiv_schwelle"
+# Nachtpause: beides leer (leere Strings) oder beide gleich = keine Pause.
+# Sonst wird zwischen VON und BIS der lokalen HA-Zeit nicht gepollt.
+# Format: "HH:MM:SS" (TimeSelector). Pause ueber Mitternacht (z.B.
+# 22:00-06:00) wird korrekt erkannt.
+CONF_NACHT_VON: Final = "nacht_von"
+CONF_NACHT_BIS: Final = "nacht_bis"
 
 # Hoster-Presets.
 #

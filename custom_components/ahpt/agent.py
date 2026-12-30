@@ -26,6 +26,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, time as dt_time, timedelta
 from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
@@ -79,11 +80,63 @@ _ISSUE_AUTH = "ahpt_auth_fehler"
 _ISSUE_NETZ = "ahpt_netz_ausfall"
 
 
+def _parse_uhrzeit(text: str) -> dt_time | None:
+    """Parst "HH:MM" oder "HH:MM:SS" zu dt_time. Leer/ungueltig -> None."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            return datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    return None
+
+
+def _nachtpause_rest_sekunden(von: str, bis: str, jetzt: datetime) -> float:
+    """Sekunden bis Ende der Nachtpause, oder 0 wenn gerade keine.
+
+    Beides leer oder Zeiten gleich -> keine Pause (0).
+    Von < Bis: einfaches Fenster am selben Tag (z.B. 02:00-06:00).
+    Von > Bis: Fenster ueber Mitternacht (z.B. 22:00-06:00).
+    """
+    t_von = _parse_uhrzeit(von)
+    t_bis = _parse_uhrzeit(bis)
+    if t_von is None or t_bis is None or t_von == t_bis:
+        return 0.0
+    heute = jetzt.date()
+    dt_von = datetime.combine(heute, t_von)
+    dt_bis = datetime.combine(heute, t_bis)
+    if t_von < t_bis:
+        # Fenster am selben Tag
+        if dt_von <= jetzt < dt_bis:
+            return (dt_bis - jetzt).total_seconds()
+        return 0.0
+    # t_von > t_bis: Fenster ueber Mitternacht
+    # Fall A: jetzt >= dt_von (abends) -> Ende ist dt_bis morgen
+    if jetzt >= dt_von:
+        return (dt_bis + timedelta(days=1) - jetzt).total_seconds()
+    # Fall B: jetzt < dt_bis (morgens) -> Ende ist dt_bis heute
+    if jetzt < dt_bis:
+        return (dt_bis - jetzt).total_seconds()
+    return 0.0
+
+
 @dataclass(slots=True)
 class AgentKonfig:
     """Alle Einstellungen, die die Schleife kennen muss."""
     whitelist: set[str]
     poll_abstand: float = POLL_ABSTAND_STANDARD
+    # Adaptives Polling: nach `inaktiv_schwelle` Sekunden ohne Verkehr
+    # wird auf `poll_abstand_ruhe` umgeschaltet. Ein inaktiv_schwelle
+    # von 0 schaltet den Ruhemodus komplett ab (Dauer-Aktivmodus).
+    poll_abstand_ruhe: float = POLL_ABSTAND_STANDARD
+    inaktiv_schwelle: float = 0.0
+    # Nachtpause: Minuten-genaue Uhrzeit, "HH:MM" oder "HH:MM:SS".
+    # Leere Strings = keine Pause. Die Pause darf ueber Mitternacht
+    # gehen (z.B. "22:00" bis "06:00").
+    nacht_von: str = ""
+    nacht_bis: str = ""
     # Phase 2 + 3:
     client_pubkeys: set[bytes] = field(default_factory=set)
     aliase: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -134,6 +187,11 @@ class AgentLaeufer:
         # (name -> monotonic-Zeit). Primaer-Raeumung geht ueber diesen
         # Dict mit lokaler Systemzeit, unabhaengig von Server-Uhr.
         self._meine_antworten: dict[str, float] = {}
+        # Adaptives Polling: Monotonic-Zeit des letzten Verkehrs
+        # (= des letzten Durchlaufs, in dem mindestens eine Anfrage
+        # gefunden wurde). Initial = jetzt, damit der Agent nach dem
+        # Start eine Weile im Aktivmodus bleibt.
+        self._letzter_verkehr: float = time.monotonic()
 
     def stopp(self) -> None:
         self._stopp.set()
@@ -145,7 +203,9 @@ class AgentLaeufer:
                 if rueckzug > 0:
                     await self._warte(rueckzug)
                     rueckzug = 0.0
-                await self._einmal_durchgehen()
+                verkehr = await self._einmal_durchgehen()
+                if verkehr:
+                    self._letzter_verkehr = time.monotonic()
                 self._netz_spur.reset()
                 if self._netz_gemeldet:
                     self._issue_schliessen(_ISSUE_NETZ)
@@ -177,7 +237,31 @@ class AgentLaeufer:
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Unerwarteter Fehler in der Vorgangsschleife")
                 rueckzug = 5.0
-            await self._warte(self._konfig.poll_abstand)
+            await self._warte(self._aktueller_takt())
+
+    def _aktueller_takt(self) -> float:
+        """Wartezeit bis zum naechsten PROPFIND.
+
+        Reihenfolge der Checks:
+        1. Nachtpause aktiv? -> Warten bis Ende der Pause.
+        2. Sonst: inaktiv_schwelle <= 0 -> immer Aktiv-Takt.
+        3. Sonst: Aktiv-Takt solange der letzte Verkehr juenger als
+           inaktiv_schwelle ist, danach Ruhe-Takt.
+        """
+        nacht_rest = _nachtpause_rest_sekunden(
+            self._konfig.nacht_von, self._konfig.nacht_bis, datetime.now(),
+        )
+        if nacht_rest > 0:
+            # Nicht die volle Pause auf einmal durchschlafen, sondern
+            # in Minuten-Haeppchen, damit stopp() und Options-Reloads
+            # zeitnah greifen.
+            return min(nacht_rest, 60.0)
+        if self._konfig.inaktiv_schwelle <= 0:
+            return self._konfig.poll_abstand
+        seit_verkehr = time.monotonic() - self._letzter_verkehr
+        if seit_verkehr < self._konfig.inaktiv_schwelle:
+            return self._konfig.poll_abstand
+        return self._konfig.poll_abstand_ruhe
 
     # ----------------------------------------------- Repair-Issue-Helfer
 
@@ -210,11 +294,17 @@ class AgentLaeufer:
         except asyncio.TimeoutError:
             pass
 
-    async def _einmal_durchgehen(self) -> None:
+    async def _einmal_durchgehen(self) -> bool:
+        """Einen Polling-Durchlauf machen.
+
+        Gibt True zurueck, wenn mindestens eine Anfrage gefunden wurde
+        (= Verkehr) -- das weckt den Aktivmodus.
+        """
         anfragen = await self._klient.liste_anfragen()
+        verkehr = bool(anfragen)
         for datei in anfragen:
             if self._stopp.is_set():
-                return
+                return verkehr
             await self._verarbeite(datei.name)
 
         # Verwaiste Antwort-Dateien raeumen: Client hat sie nicht
@@ -223,6 +313,7 @@ class AgentLaeufer:
         # koennen wir davon ausgehen, dass niemand sie mehr braucht.
         if not self._stopp.is_set():
             await self._raeume_verwaiste_antworten()
+        return verkehr
 
     async def _raeume_verwaiste_antworten(self) -> None:
         """Zweistufige Raeumung verwaister Antwort-Dateien.

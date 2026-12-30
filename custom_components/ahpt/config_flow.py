@@ -35,21 +35,35 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .const import (
     CONF_BENUTZER,
     CONF_ENTITIES,
     CONF_HOSTER,
+    CONF_INAKTIV_SCHWELLE,
+    CONF_NACHT_BIS,
+    CONF_NACHT_VON,
     CONF_PASSWORT,
     CONF_PFAD,
+    CONF_POLL_ABSTAND,
+    CONF_POLL_ABSTAND_RUHE,
     CONF_WEBDAV_URL,
     DOMAIN,
     HOSTER,
+    INAKTIV_SCHWELLE_STANDARD,
+    POLL_ABSTAND_RUHE_STANDARD,
+    POLL_ABSTAND_STANDARD,
 )
 from .webdav import AuthFehler, NetzFehler, PfadFehler, WebDAVFehler, WebDAVKlient
 
@@ -222,12 +236,28 @@ class AHPTOptionsFlow(OptionsFlow):
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            # Alle bisherigen Options uebernehmen und nur die vom
+            # Formular ueberschreiben. Sonst gingen z.B. Pubkeys,
+            # Aliase und Bauplan-Version beim Options-Save verloren.
+            neue_optionen = {
+                **self.config_entry.options,
+                **user_input,
+            }
+            return self.async_create_entry(title="", data=neue_optionen)
 
-        aktuell = self.config_entry.options.get(CONF_ENTITIES, [])
+        aktuell_entities = self.config_entry.options.get(CONF_ENTITIES, [])
+        aktuell_aktiv = float(self.config_entry.options.get(
+            CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD,
+        ))
+        aktuell_ruhe = float(self.config_entry.options.get(
+            CONF_POLL_ABSTAND_RUHE, POLL_ABSTAND_RUHE_STANDARD,
+        ))
+        aktuell_schwelle = float(self.config_entry.options.get(
+            CONF_INAKTIV_SCHWELLE, INAKTIV_SCHWELLE_STANDARD,
+        ))
         schema = vol.Schema(
             {
-                vol.Optional(CONF_ENTITIES, default=aktuell): EntitySelector(
+                vol.Optional(CONF_ENTITIES, default=aktuell_entities): EntitySelector(
                     EntitySelectorConfig(
                         # Keine Einschraenkung auf Domains -- jeder
                         # darf seine Aktoren, Sensoren und Automationen
@@ -236,6 +266,43 @@ class AHPTOptionsFlow(OptionsFlow):
                         multiple=True,
                     )
                 ),
+                # Aktiv-Takt: Untergrenze 3 s (Hoster-Schutz / AGB).
+                # Darunter darf nicht gepollt werden, auch nicht fuer
+                # Tests -- die Spec macht 3 s zur normativen Grenze.
+                vol.Optional(CONF_POLL_ABSTAND, default=aktuell_aktiv): NumberSelector(
+                    NumberSelectorConfig(
+                        min=3, max=60, step=1, mode=NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+                # Ruhe-Takt: ebenfalls min 3 s, sinnvolle Obergrenze
+                # 300 s (5 min).
+                vol.Optional(CONF_POLL_ABSTAND_RUHE, default=aktuell_ruhe): NumberSelector(
+                    NumberSelectorConfig(
+                        min=3, max=300, step=1, mode=NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+                # Inaktiv-Schwelle: 0 = Ruhemodus komplett aus.
+                # Sonst: nach so vielen Sekunden ohne Verkehr greift
+                # der Ruhe-Takt.
+                vol.Optional(CONF_INAKTIV_SCHWELLE, default=aktuell_schwelle): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=3600, step=10, mode=NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+                # Nachtpause: beide Felder leer = keine Pause.
+                # Format "HH:MM" oder "HH:MM:SS". Pause ueber
+                # Mitternacht (z.B. 22:00-06:00) ist erlaubt.
+                vol.Optional(
+                    CONF_NACHT_VON,
+                    default=self.config_entry.options.get(CONF_NACHT_VON, ""),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TIME)),
+                vol.Optional(
+                    CONF_NACHT_BIS,
+                    default=self.config_entry.options.get(CONF_NACHT_BIS, ""),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TIME)),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

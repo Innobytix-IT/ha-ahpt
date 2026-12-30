@@ -37,10 +37,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "Freigegebene Entities",
-        "description": "Waehle die Entities aus, die ueber AHPT von aussen abgefragt werden duerfen. Alles andere bleibt unerreichbar -- auch wenn ein Client die entity_id kennt.",
+        "title": "AHPT-Einstellungen",
+        "description": "Freigegebene Entities, Polling-Takt und Nachtpause anpassen. Die Takt-Werte sind sekundengenau; beide Nachtpause-Felder leer heisst keine Pause.",
         "data": {
-          "entities": "Freigegebene Entities"
+          "entities": "Freigegebene Entities",
+          "poll_abstand": "Aktiv-Takt (s) - mindestens 3",
+          "poll_abstand_ruhe": "Ruhe-Takt (s) - mindestens 3, nach der Inaktiv-Schwelle",
+          "inaktiv_schwelle": "Wechsel zu Ruhe-Takt nach X Sekunden ohne Verkehr (0 = aus)",
+          "nacht_von": "Nachtpause von (optional, z.B. 22:00)",
+          "nacht_bis": "Nachtpause bis (optional, z.B. 06:00)"
         }
       }
     }
