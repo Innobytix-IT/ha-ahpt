@@ -1,0 +1,4 @@
+# Platzhalter.
+# Die Integrations-Dateien (manifest.json, config_flow.py, krypto.py, ...)
+# entstehen erst mit dem Beginn von Phase 1 des Fahrplans in
+# AHPT-HA-INTEGRATION.md.
