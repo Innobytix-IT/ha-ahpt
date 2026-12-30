@@ -233,7 +233,8 @@ Nicht vor 12 Monaten realistisch.
 
 Eine Mischform, die die Nachteile von Weg C (kein Lovelace, viel
 Konfigurations-Arbeit) ohne die Nachteile von Weg B (Fork-Pflege)
-loest. Grundidee kam im Gemini-Review:
+loest. Idee vom Projekt-Autor; die technische Ausarbeitung hier ist
+mit Gemini-Review verfeinert:
 
 1. **Beim Pairing** holt die AHPT-Integration einmalig die
    Entitaeten-, Raum- und Icon-Informationen aus HA (ueber die
