@@ -493,10 +493,14 @@ Grobe Phasen, in sich geschlossen:
 * CI mit Testvektoren fuer `krypto.py` (auch wenn hier noch unbenutzt)
 * `hacs.json`, `info.md`, Standard-HACS-Prozess durchgemacht
 
-### Phase 2: Noise IK (1 Woche)
-* `krypto.py` aktivieren, Config-Flow um Pairing-QR erweitert
-* Pubkey-Whitelist der Clients im Config-Store
-* `ha.zustand` darf nun auch Noise sprechen
+### Phase 2: Noise IK (2-3 Wochen)
+* `krypto.py` aktivieren, OptionsFlow um Pairing-QR (`QrCodeSelector`)
+  und 6-stelligen Pairing-Code erweitert
+* Pubkey-Whitelist der Clients in Options, Agent-Keypair in `.storage/`
+* Persistenter Replay-Cache via HA-eigenem `Store`
+* `ha.zustand` darf nun auch Noise sprechen; Klartext bleibt parallel
+  (fuer iOS-Shortcuts)
+* **Detail-Scoping**: siehe [`PHASE-2-SCOPING.md`](PHASE-2-SCOPING.md)
 
 ### Phase 3: Schalten (2 Wochen)
 * `ha.dienst` mit Alias-Mapping
