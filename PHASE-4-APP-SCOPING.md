@@ -109,7 +109,31 @@ und einen **Long-Lived Access Token** (den der Nutzer einmal in HA
 anlegt) mit. Beides wird im Android-KeyStore gespeichert, nie an
 den WebDAV-Server uebertragen.
 
-### 2.5 Zustands-Caching
+### 2.5 Kamera-Snapshot-Modus (Phase 4b)
+
+Wenn im Bauplan eine `camera.*`-Entity freigegeben ist, gibt es in
+ihrer Detail-Ansicht eine **Snapshot-Takt-Umschaltleiste** (nicht
+"Bildrate" -- es sind Einzelbilder im Intervall, kein fluessiges
+Video):
+
+* **Manuell** (Default) -- nur ein Snapshot pro Tap. Null
+  Hintergrund-Traffic.
+* **30 s**, **10 s**, **5 s** -- App holt im Takt ein neues Bild
+  solange die Kamera-Ansicht offen ist. Pro Snapshot faellt ein
+  Anfrage-/Antwort-Vorgang an (PUT + poll + GET + DELETE ueber
+  WebDAV), nicht nur ein einzelner HTTP-Request.
+
+Nach 60 s Inaktivitaet (App wechselt den Screen, geht in den
+Hintergrund) faellt der Takt automatisch auf **Manuell** zurueck.
+Kein Dauer-Polling, keine WebDAV-Flut nach vergessener Session.
+
+Begruendung: Ein 720p-Dauerstream per RTSP/HLS braucht typisch
+150-500 KB/s permanent. Mit "1 Bild / 10 s" bei ~150 KB pro JPEG
+sind das ~15 KB/s im Mittel -- Faktor 10-33 weniger Traffic bei
+vergleichbarem Alltagsnutzen (Paket-Check, Haustuer-Blick,
+3D-Drucker-Fortschritt). Bei Default "Manuell" fallen 0 KB/s an.
+
+### 2.6 Zustands-Caching
 
 * Letzter bekannter Zustand jeder Entitaet wird lokal in Room/DataStore
   gespeichert

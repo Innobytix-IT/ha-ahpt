@@ -75,6 +75,72 @@ Alles mit **Noise IK** Ende-zu-Ende-verschluesselt und authentisiert
 [`cloud/krypto.py`](https://github.com/Innobytix-IT/Asymmetric-HTTP-Polling-Tunnel/blob/main/cloud/krypto.py)
 uebernommen, gegen die offiziellen Noise-Testvektoren geprueft).
 
+## Wie schnell ist das?
+
+Ehrliche Zahlen aus dem Live-Betrieb am 30.12.2026 (echter HA +
+GMX-WebDAV, Windows-Client):
+
+### Schalten (`ha.dienst`)
+
+**~3 Sekunden** vom Enter-Druck bis das Licht angeht. Der faire
+Vergleich ist nicht ein Dashboard-Klick im LAN (der ist deutlich
+schneller, 0,1-0,3 s), sondern das Oeffnen der Nabu-Casa-fuettenden
+Companion-App **unterwegs im Mobilfunknetz** -- da kommen
+App-Aufwachen + TLS-/WebSocket-Reconnect zusammen auch auf 2-4
+Sekunden, bevor der erste Klick durchgeht.
+
+Woher die 3 Sekunden bei AHPT kommen:
+
+* Client baut Noise-Nachricht 1, PUT nach WebDAV (~300-500 ms)
+* Agent-Polling-Fenster (0-3 s, Mittel 1,5 s)
+* Agent entschluesselt, dispatched, PUT Antwort (~500 ms)
+* Client GET, entschluesselt (~300 ms)
+
+Fuer Schalter, Rolladen, Thermostat und Status-Checks von unterwegs
+ist das in der gleichen Groessenordnung wie Nabu Casa.
+
+### Kamera-Snapshots (geplant, Phase 4)
+
+Pro Einzel-Snapshot ~3-5 Sekunden (wie beim Schalten, plus ein wenig
+mehr Transfer). **Takt einstellbar** -- das ist der eigentliche
+Datensparsamkeits-Hebel:
+
+| Takt | Bilder/Minute | Aktualisierungs-Intervall | Use-Case |
+|---|---|---|---|
+| Nur auf Tap (Default) | 0 | beliebig | Paket-Check, Katze beobachten |
+| 1 Bild / 30 s | 2 | ~30 s | Hofeinfahrt bewachen |
+| 1 Bild / 10 s | 6 | ~10 s | Haustuer bei erwartetem Besuch |
+| 1 Bild / 5 s | 12 | ~5 s | 3D-Drucker-Fortschritt im Auge behalten |
+
+Traffic-Rechnung (bei ~150 KB pro JPEG, 720p):
+* **1 Bild / 30 s** = ~5 KB/s
+* **1 Bild / 10 s** = ~15 KB/s
+* **1 Bild / 5 s** = ~30 KB/s
+
+Ein 720p-Dauerstream per RTSP/HLS braucht typisch 150-500 KB/s
+permanent. Gegen AHPTs 15 KB/s bei 10-Sekunden-Takt ist das **Faktor
+10-33 weniger Traffic** -- und wenn man gerade nicht hinschaut
+(Default "Nur auf Tap"), 0 KB/s statt Dauer-Last. Entscheidend fuers
+Akku und das mobile Datenvolumen.
+
+> **Wichtig**: Das ist eine Snapshot-Serie, kein Video. Fluessiges
+> Bewegtbild macht AHPT nicht -- es sei denn man packt den Stream
+> selbst in 5-s-MP4-Haeppchen und tunnelt sie als gepuffertes Video.
+> Das waere technisch machbar, ist aber nicht Teil von Phase 4.
+
+### Wo AHPT *wirklich* zu langsam ist
+
+Nicht fuer alles -- aber ehrlich eingegrenzt:
+
+* **Live-Gegensprech-Tuerklingel** (Zwei-Weg-Audio): nein, falsches
+  Tool
+* **Live-Energie-/Statistik-Graphen mit 1-s-Takt**: zu langsam, da
+  pusht Nabu Casa besser
+* **Lovelace-Custom-Karten mit vielen Live-Werten**: Dashboard ueber
+  Dauer-Stream besser
+* **Sekunden-genaue Alarm-Verifikation** (Einbruch in Echtzeit
+  verfolgen): da sollte man ohnehin was anderes als HA haben
+
 ## Zielgruppe
 
 Home-Assistant-Nutzer, die:
