@@ -18,10 +18,30 @@ data class EntityBeschreibung(
     val domaene: String,     // "switch", "light", "sensor", ...
     val deviceClass: String? = null,
     val icon: String? = null,
+    /** Roher HA-state ("on", "off", "22.5", "unavailable", ...). */
+    val state: String? = null,
+    /** Einheit, z.B. "°C", "W", "%" -- oder null. */
+    val unit: String? = null,
 ) {
     /** Kann diese Entity per Switch-Toggle an/aus geschaltet werden? */
     val istSchaltbar: Boolean
         get() = domaene in SCHALTBARE_DOMAINS
+
+    /** Menschenlesbarer Wert fuer nicht-schaltbare Entitaeten. */
+    fun anzeigeWert(): String {
+        val s = state?.trim().orEmpty()
+        return when {
+            s.isEmpty() -> "—"
+            s == "unavailable" || s == "unknown" || s == "none" -> "—"
+            s == "on" -> "An"
+            s == "off" -> "Aus"
+            s == "open" -> "Offen"
+            s == "closed" -> "Zu"
+            s == "home" -> "Zuhause"
+            s == "not_home" -> "Weg"
+            else -> if (unit.isNullOrBlank()) s else "$s $unit"
+        }
+    }
 
     companion object {
         val SCHALTBARE_DOMAINS: Set<String> = setOf(

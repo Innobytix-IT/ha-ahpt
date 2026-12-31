@@ -66,6 +66,8 @@ data class Bauplan(
                                 domaene = e.optString("domain", ""),
                                 deviceClass = e.optString("device_class").ifEmpty { null },
                                 icon = e.optString("icon").ifEmpty { null },
+                                state = e.optString("state").ifEmpty { null },
+                                unit = e.optString("unit").ifEmpty { null },
                             )
                         )
                     }

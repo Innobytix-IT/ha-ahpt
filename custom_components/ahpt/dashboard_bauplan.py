@@ -220,14 +220,22 @@ def _entity_dict(
         icon = state.attributes.get("icon")
 
     device_class = None
+    unit = None
+    zustand = None
     if state is not None:
         device_class = state.attributes.get("device_class")
+        unit = state.attributes.get("unit_of_measurement")
+        # state.state ist immer ein String ("on", "off", "22.5",
+        # "unavailable" etc.). Rohstring reicht, die App formatiert.
+        zustand = state.state
 
     return {
         "friendly_name": str(friendly),
         "domain": entity_id.split(".", 1)[0] if "." in entity_id else "",
         "device_class": device_class,
         "icon": icon,
+        "state": zustand,
+        "unit": unit,
     }
 
 

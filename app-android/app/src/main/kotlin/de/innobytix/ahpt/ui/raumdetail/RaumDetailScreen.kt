@@ -288,9 +288,9 @@ private fun EntityKarte(
                     )
                 } else {
                     Text(
-                        "nur Anzeige",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        entity.anzeigeWert(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
