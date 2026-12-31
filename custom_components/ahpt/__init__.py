@@ -61,8 +61,14 @@ from .const import (
 from .noise_schicht import pubkey_aus_text
 from .replay_cache import PersistenterReplayCache
 from .webdav import WebDAVKlient
+from homeassistant.helpers import config_validation as cv
 
 _LOGGER = logging.getLogger(__name__)
+
+# Diese Integration wird ausschliesslich ueber den Config-Flow
+# konfiguriert, nicht per YAML. Hassfest verlangt die explizite
+# Erklaerung, dass kein YAML-Schema akzeptiert wird.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 _PAIR_TOKEN_TTL = 600  # 10 Minuten
