@@ -9,6 +9,7 @@ package de.innobytix.ahpt.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,13 +50,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import android.content.Intent
-import android.net.Uri
-import androidx.core.net.toUri
 import de.innobytix.ahpt.BuildConfig
+import de.innobytix.ahpt.daten.AppInstaller
 import de.innobytix.ahpt.daten.AutoPair
 import de.innobytix.ahpt.daten.Bauplan
 import de.innobytix.ahpt.daten.BauplanHalter
+import de.innobytix.ahpt.daten.InstallerStatus
 import de.innobytix.ahpt.daten.KonfigHalter
 import de.innobytix.ahpt.daten.PairingCode
 import de.innobytix.ahpt.daten.Schluesselspeicher
@@ -178,74 +182,58 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) { Text("QR-Code scannen") }
 
-            HorizontalDivider()
-
-            // -- Teil 1: WebDAV-Konto -----------------------------------
-            Text(
-                "1) WebDAV-Konto beim Hoster (oder vom QR-Code)",
-                style = MaterialTheme.typography.titleMedium
-            )
-            OutlinedTextField(
-                value = basisUrl, onValueChange = { basisUrl = it },
-                label = { Text("Basis-URL") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pfad, onValueChange = { pfad = it },
-                label = { Text("Pfad") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = benutzer, onValueChange = { benutzer = it },
-                label = { Text("Benutzer (E-Mail)") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = passwort, onValueChange = { passwort = it },
-                label = { Text("App-Passwort") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            HorizontalDivider()
-
-            // -- Teil 2: Pairing ----------------------------------------
-            Text(
-                "2) Pairing mit HA-Agent",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                "Dein App-Pubkey (trage ihn in HA ueber den Service " +
-                        "ahpt.add_client ein, Parameter 'pubkey'):",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            AusklappCard(titel = "1) WebDAV-Konto beim Hoster (oder vom QR-Code)") {
                 OutlinedTextField(
-                    value = keypair.pubkeyHex,
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    value = basisUrl, onValueChange = { basisUrl = it },
+                    label = { Text("Basis-URL") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedButton(
-                    onClick = { kopieren(ctx, keypair.pubkeyHex, "App-Pubkey") },
-                    modifier = Modifier.padding(start = 8.dp)
-                ) { Text("Kopieren") }
+                OutlinedTextField(
+                    value = pfad, onValueChange = { pfad = it },
+                    label = { Text("Pfad") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = benutzer, onValueChange = { benutzer = it },
+                    label = { Text("Benutzer (E-Mail)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = passwort, onValueChange = { passwort = it },
+                    label = { Text("App-Passwort") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            OutlinedTextField(
-                value = agentPubHex, onValueChange = { agentPubHex = it },
-                label = { Text("Agent-Pubkey (64 Hex, aus HA Service ahpt.show_pubkey)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
 
-            HorizontalDivider()
+            AusklappCard(titel = "2) Pairing mit HA-Agent") {
+                Text(
+                    "Dein App-Pubkey (trage ihn in HA ueber den Service " +
+                            "ahpt.add_client ein, Parameter 'pubkey'):",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = keypair.pubkeyHex,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = { kopieren(ctx, keypair.pubkeyHex, "App-Pubkey") },
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) { Text("Kopieren") }
+                }
+                OutlinedTextField(
+                    value = agentPubHex, onValueChange = { agentPubHex = it },
+                    label = { Text("Agent-Pubkey (64 Hex, aus HA Service ahpt.show_pubkey)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            // -- Teil 3: Verbindung speichern + Bauplan laden -----------
-            Text(
-                "3) Verbindung pruefen und Bauplan laden",
-                style = MaterialTheme.typography.titleMedium
-            )
+            AusklappCard(titel = "3) Verbindung pruefen und Bauplan laden") {
             Button(
                 enabled = !laeuft && benutzer.isNotBlank() && passwort.isNotBlank(),
                 onClick = {
@@ -350,14 +338,11 @@ fun SettingsScreen(
                     fontFamily = FontFamily.Monospace,
                 )
             }
+            }  // Ende AusklappCard "3)"
 
-            HorizontalDivider()
+            AusklappCard(titel = "4) Ueber die App") {
+            val installerStatus by AppInstaller.status.collectAsState()
 
-            // -- Teil 4: Ueber die App + Update-Check -------------------
-            Text(
-                "4) Ueber die App",
-                style = MaterialTheme.typography.titleMedium
-            )
             Text(
                 "Installierte Version: ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall
@@ -395,12 +380,13 @@ fun SettingsScreen(
                     Text(if (updateLaeuft) "Pruefe..." else "Nach Update suchen")
                 }
                 updateUrl?.let { url ->
-                    Button(onClick = {
-                        ctx.startActivity(
-                            Intent(Intent.ACTION_VIEW, url.toUri())
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }) { Text("Download") }
+                    Button(
+                        enabled = installerStatus !is InstallerStatus.Laedt &&
+                                installerStatus !is InstallerStatus.Uebergabe,
+                        onClick = {
+                            scope.launch { AppInstaller.ladeUndInstalliere(ctx, url) }
+                        }
+                    ) { Text("Installieren") }
                 }
             }
             updateStatus?.let {
@@ -410,6 +396,28 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            when (val s = installerStatus) {
+                is InstallerStatus.Laedt -> Text(
+                    "Lade APK... ${s.prozent}%",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                is InstallerStatus.Uebergabe -> Text(
+                    "APK uebergeben, warte auf Install-Dialog...",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                is InstallerStatus.Erfolg -> Text(
+                    "Installation erfolgreich.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF2E7D32)
+                )
+                is InstallerStatus.Fehler -> Text(
+                    s.botschaft,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                InstallerStatus.Leerlauf -> {}
+            }
+            }  // Ende AusklappCard "4)"
         }
     }
 }
@@ -417,4 +425,44 @@ fun SettingsScreen(
 private fun kopieren(ctx: Context, text: String, label: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+/** Einklappbare Karte: nur Titel + Chevron, Tap oeffnet den Inhalt. */
+@Composable
+private fun AusklappCard(
+    titel: String,
+    startOffen: Boolean = false,
+    inhalt: @Composable () -> Unit,
+) {
+    var offen by remember { mutableStateOf(startOffen) }
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { offen = !offen }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                titel,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                if (offen) Icons.Filled.KeyboardArrowUp
+                else Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (offen) "Zuklappen" else "Aufklappen"
+            )
+        }
+        if (offen) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                inhalt()
+            }
+        }
+    }
 }

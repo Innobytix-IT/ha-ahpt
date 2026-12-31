@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Fuer den In-App-Updater: Die App installiert ihre eigenen
+         neuen Versionen selbst ueber PackageInstaller.Session.
+         Umgeht den problematischen Browser-Download-Weg. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -20,6 +24,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- AppInstallerReceiver wird zur Laufzeit in MainActivity
+             registriert (custom Action, static Receiver ist auf
+             Android 8+ unzuverlaessig). -->
     </application>
 
 </manifest>

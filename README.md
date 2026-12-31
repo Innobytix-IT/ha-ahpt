@@ -283,6 +283,36 @@ sicherheitskritisch -- die eigentliche Schranke sind der Pairing-QR
 So kann jeder User seine App mit `adb install -r` aktualisieren,
 ohne die alte Version deinstallieren zu muessen.
 
+### Updates ohne Browser-Umweg: der In-App-Updater
+
+Ab v0.7.2 hat die App einen eigenen Update-Mechanismus:
+
+* *Einstellungen -> 4) Ueber die App -> "Nach Update suchen"*
+* Findet sich ein neueres Release, zeigt der Knopf **Installieren**.
+* Tap -> die App laedt die APK selbst herunter und uebergibt sie
+  dem System-PackageInstaller (**kein** Browser, **kein**
+  Download-Ordner, **kein** Drittanbieter-Dateimanager dazwischen).
+* Android zeigt dann direkt den sauberen "App aktualisieren?"-Dialog.
+
+Weil unsere App damit selbst der "Installer" ist, umgeht das die
+problematische Browser->Dateimanager->Verifier-Kette. Die
+erstmalige Installation geht aber weiterhin ueber den Browser.
+
+### Alternative Erstinstall-Pfade
+
+Wenn der Browser-Install beim ersten Mal haengen bleibt (Play
+Protect, Verifier-Timeout, Signatur unbekannt), hilft meist:
+
+* **[Obtainium](https://github.com/ImranR98/Obtainium)**: Oeffnet
+  GitHub-Releases wie ein App-Store und managed Updates
+  automatisch. Obtainium selbst gibt es auf F-Droid (eine saubere
+  Installationskette).
+* **adb install** (fuer Entwickler mit angeschlossenem PC).
+
+Nach der ersten Installation managed die App ihre Updates ueber
+den In-App-Updater selbst, und keiner dieser Umwege wird mehr
+gebraucht.
+
 ### Hinweis fuer Samsung-Geraete
 
 Auf Samsung-Handys hakt der System-Installer beim Install aus dem
