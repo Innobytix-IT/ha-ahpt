@@ -15,10 +15,26 @@ android {
     versionName = "1.0"
   }
 
+  signingConfigs {
+    create("ahptDev") {
+      // Oeffentlicher Dev-Keystore im Repo. Nicht sicherheitskritisch:
+      // die Pairing-QR und Noise IK sind die eigentliche Schranke.
+      // Zweck: stabile Signatur, damit App-Updates ohne Neuinstallation gehen.
+      storeFile = file("ahpt-dev.keystore")
+      storePassword = "ahpt-dev-public"
+      keyAlias = "ahpt"
+      keyPassword = "ahpt-dev-public"
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfig = signingConfigs.getByName("ahptDev")
+    }
+    debug {
+      signingConfig = signingConfigs.getByName("ahptDev")
     }
   }
   compileOptions {

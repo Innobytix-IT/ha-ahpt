@@ -426,3 +426,90 @@ def _register_services(hass: HomeAssistant) -> None:
         schema=_SCHEMA_PAIRING,
         supports_response=SupportsResponse.OPTIONAL,
     )
+
+    async def ahpt_erzeuge_app_download_code(call: ServiceCall) -> ServiceResponse:
+        """Erzeugt einen QR-Code, der auf die neueste APK zeigt.
+
+        Der QR enthaelt eine HTTPS-URL zum GitHub-Release-Asset
+        (ahpt-companion-vX.Y.Z.apk). Nach dem Scan oeffnet das Handy
+        die URL im Browser und startet den Download direkt.
+
+        Kein Geheimnis in diesem QR -- er darf geteilt werden.
+        """
+        github_repo = call.data.get("repo", "Innobytix-IT/homeassistant-ahpt")
+        session = async_get_clientsession(hass)
+        api_url = f"https://api.github.com/repos/{github_repo}/releases/latest"
+
+        try:
+            async with session.get(
+                api_url,
+                headers={"Accept": "application/vnd.github+json"},
+                timeout=10,
+            ) as resp:
+                if resp.status != 200:
+                    raise vol.Invalid(
+                        f"GitHub API lieferte {resp.status} fuer {api_url}"
+                    )
+                release = await resp.json()
+        except Exception as exc:
+            raise vol.Invalid(f"Release konnte nicht geladen werden: {exc}") from exc
+
+        apk_url = None
+        apk_name = None
+        for asset in release.get("assets", []):
+            name = asset.get("name", "")
+            if name.endswith(".apk"):
+                apk_url = asset.get("browser_download_url")
+                apk_name = name
+                break
+
+        if not apk_url:
+            raise vol.Invalid(
+                f"Kein APK-Asset im neuesten Release von {github_repo} gefunden."
+            )
+
+        tag = release.get("tag_name", "?")
+
+        qr_html = ""
+        try:
+            import qrcode
+            from qrcode.constants import ERROR_CORRECT_M
+            img = qrcode.make(apk_url, error_correction=ERROR_CORRECT_M,
+                              box_size=6, border=2)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            qr_html = f"![QR]({'data:image/png;base64,'}{img_b64})"
+        except Exception as exc:
+            qr_html = (
+                f"QR-Code konnte nicht erzeugt werden ({exc}). "
+                "Oeffne die URL unten manuell auf dem Handy."
+            )
+
+        nachricht = (
+            f"{qr_html}\n\n"
+            f"**AHPT-Companion-App installieren ({tag})**\n\n"
+            "Mit der Handy-Kamera scannen -- der Browser startet den Download "
+            "automatisch. Anschliessend die APK oeffnen und installieren "
+            "(Android fragt nach der Erlaubnis fuer 'Unbekannte Quellen').\n\n"
+            "Nach der Installation die App starten und den Pairing-QR aus "
+            "`ahpt.erzeuge_pairing_code` scannen.\n\n"
+            f"Datei: `{apk_name}`\n\n"
+            f"```\n{apk_url}\n```"
+        )
+        await hass.services.async_call(
+            "persistent_notification", "create",
+            {
+                "title": "AHPT: App-Download",
+                "message": nachricht,
+                "notification_id": "ahpt_app_download",
+            },
+            blocking=False,
+        )
+        return {"url": apk_url, "tag": tag, "datei": apk_name}
+
+    hass.services.async_register(
+        DOMAIN, "erzeuge_app_download_code", ahpt_erzeuge_app_download_code,
+        schema=vol.Schema({vol.Optional("repo"): str}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )

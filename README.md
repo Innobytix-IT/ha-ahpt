@@ -235,6 +235,26 @@ Kurzform:
 Der Config-Flow fragt dann nach WebDAV-Hoster, Zugangsdaten und erzeugt
 den Pairing-QR fuer den ersten Client.
 
+## App installieren
+
+Die AHPT-Companion-App fuer Android laedst du direkt aus Home Assistant:
+
+1. In HA *Entwicklerwerkzeuge -> Aktionen* den Service
+   `ahpt.erzeuge_app_download_code` aufrufen.
+2. In der nun erscheinenden Benachrichtigung den QR-Code mit der
+   Handy-Kamera scannen -- der Browser startet den APK-Download.
+3. APK oeffnen, Android fragt nach der Erlaubnis fuer "Unbekannte Quellen"
+   (einmalig, nur fuer den Browser), dann installieren.
+4. In der App auf *Pairing-QR scannen* tippen.
+5. In HA `ahpt.erzeuge_pairing_code` aufrufen und mit der App scannen.
+
+Die APK ist signiert mit einem oeffentlichen Dev-Keystore
+(`app-android/app/ahpt-dev.keystore`). Das ist Absicht und nicht
+sicherheitskritisch -- die eigentliche Schranke sind der Pairing-QR
+(WebDAV-Zugangsdaten + Agent-Pubkey) und das Noise-IK-Handshake.
+So kann jeder User seine App mit `adb install -r` aktualisieren,
+ohne die alte Version deinstallieren zu muessen.
+
 ## Lizenz
 
 Code: [AGPL-3.0-or-later](LICENSE). Dokumente: CC BY 4.0.

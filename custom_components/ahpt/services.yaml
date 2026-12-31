@@ -89,3 +89,20 @@ erzeuge_pairing_code:
       required: false
       selector:
         text:
+
+erzeuge_app_download_code:
+  name: App-Download-QR-Code erzeugen
+  description: >
+    Liest die neueste APK-Version aus den GitHub-Releases und zeigt
+    eine persistent_notification mit QR-Code zum direkten Download
+    an. Mit der Handy-Kamera scannen, APK installieren, danach den
+    Pairing-QR aus 'erzeuge_pairing_code' scannen.
+  fields:
+    repo:
+      name: GitHub-Repository (optional)
+      description: >
+        Standard ist Innobytix-IT/homeassistant-ahpt. Fuer eigene
+        Forks hier owner/repo eintragen.
+      required: false
+      selector:
+        text:
