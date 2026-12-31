@@ -255,6 +255,25 @@ sicherheitskritisch -- die eigentliche Schranke sind der Pairing-QR
 So kann jeder User seine App mit `adb install -r` aktualisieren,
 ohne die alte Version deinstallieren zu muessen.
 
+### Hinweis fuer Samsung-Geraete
+
+Auf Samsung-Handys hakt der System-Installer beim Install aus dem
+Browser gelegentlich auf "Wird installiert ..." und laeuft nicht
+weiter. Grund ist Samsungs eigene Scan-Schicht (Auto Blocker /
+Device Care), nicht die APK selbst -- die ist byte-identisch zur
+CI-Release-Datei. Workarounds:
+
+1. *Einstellungen -> Sicherheit und Datenschutz -> Auto Blocker ->
+   App-Installationen aus nicht autorisierten Quellen* kurz
+   deaktivieren, APK installieren, danach wieder einschalten.
+2. Oder einmalig per ADB installieren:
+   `adb install -r ahpt-companion-vX.Y.Z.apk`
+   Ab dann klappen auch Browser-Updates, weil die Signatur stabil
+   ist.
+
+Auf Pixel, Xiaomi, Nothing und anderen Herstellern laeuft der
+Standard-Install-Flow aus dem Browser ohne Zusatzschritt durch.
+
 ## Lizenz
 
 Code: [AGPL-3.0-or-later](LICENSE). Dokumente: CC BY 4.0.
