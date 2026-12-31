@@ -1,8 +1,14 @@
 /*
- * BauplanHalter.kt -- der zuletzt empfangene Bauplan (in-memory)
+ * BauplanHalter.kt -- der zuletzt empfangene Dashboard-Bauplan
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  * Copyright (C) 2026 Manuel Person, InnoBytix-IT
+ *
+ * Seit v0.5.0 Dashboard-basiert: Kein Aliase-Feld, kein Service-
+ * Mapping -- die App schickt bei einem Switch-Tap direkt den
+ * passenden HA-Service (z.B. switch.turn_on) mit entity_id als
+ * target. Die Integration prueft gegen den aktuellen Dashboard-
+ * Bauplan ob die Entity erlaubt ist.
  */
 package de.innobytix.ahpt.daten
 
@@ -26,37 +32,36 @@ data class Bauplan(
 ) {
     companion object {
         fun ausJson(roh: JSONObject): Bauplan {
-            val entitiesObj = roh.getJSONObject("entities")
+            val entitiesObj = roh.optJSONObject("entities") ?: JSONObject()
             val areas = mutableListOf<Raum>()
-            val areasJson = roh.getJSONArray("areas")
-            for (i in 0 until areasJson.length()) {
-                val a = areasJson.getJSONObject(i)
-                val entityIds = a.getJSONArray("entity_ids")
-                val entities = mutableListOf<EntityBeschreibung>()
-                for (j in 0 until entityIds.length()) {
-                    val eid = entityIds.getString(j)
-                    val e = entitiesObj.optJSONObject(eid) ?: continue
-                    val aliaseArr = e.optJSONArray("aliase")
-                    val an = suchAlias(aliaseArr, "_an") ?: "${slug(eid)}_an"
-                    val aus = suchAlias(aliaseArr, "_aus") ?: "${slug(eid)}_aus"
-                    entities.add(
-                        EntityBeschreibung(
-                            entityId = eid,
-                            name = e.optString("friendly_name", eid),
-                            domaene = e.optString("domain", ""),
-                            an = an,
-                            aus = aus,
+            val areasJson = roh.optJSONArray("areas")
+            if (areasJson != null) {
+                for (i in 0 until areasJson.length()) {
+                    val a = areasJson.getJSONObject(i)
+                    val entityIds = a.getJSONArray("entity_ids")
+                    val entities = mutableListOf<EntityBeschreibung>()
+                    for (j in 0 until entityIds.length()) {
+                        val eid = entityIds.getString(j)
+                        val e = entitiesObj.optJSONObject(eid) ?: continue
+                        entities.add(
+                            EntityBeschreibung(
+                                entityId = eid,
+                                name = e.optString("friendly_name", eid),
+                                domaene = e.optString("domain", ""),
+                                deviceClass = e.optString("device_class").ifEmpty { null },
+                                icon = e.optString("icon").ifEmpty { null },
+                            )
+                        )
+                    }
+                    areas.add(
+                        Raum(
+                            id = a.getString("id"),
+                            name = a.getString("name"),
+                            icon = a.optString("icon", "mdi:home-outline"),
+                            entities = entities,
                         )
                     )
                 }
-                areas.add(
-                    Raum(
-                        id = a.getString("id"),
-                        name = a.getString("name"),
-                        icon = a.optString("icon", "mdi:home-outline"),
-                        entities = entities,
-                    )
-                )
             }
             return Bauplan(
                 serverName = roh.optString("server_name", "Home Assistant"),
@@ -64,17 +69,5 @@ data class Bauplan(
                 areas = areas,
             )
         }
-
-        private fun suchAlias(arr: org.json.JSONArray?, suffix: String): String? {
-            if (arr == null) return null
-            for (i in 0 until arr.length()) {
-                val s = arr.optString(i)
-                if (s.endsWith(suffix)) return s
-            }
-            return null
-        }
-
-        private fun slug(eid: String): String =
-            eid.substringAfter(".", eid).replace(Regex("[^a-z0-9_]"), "_")
     }
 }

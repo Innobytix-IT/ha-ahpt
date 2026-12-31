@@ -336,7 +336,7 @@ def _register_services(hass: HomeAssistant) -> None:
         if kp is None:
             raise vol.Invalid("Kein Agent-Keypair vorhanden.")
 
-        # Optionaler Client-Pubkey: gleich eintragen
+        # Optionaler Client-Pubkey: gleich eintragen + Integration neu laden
         client_pubkey = call.data.get("client_pubkey")
         if client_pubkey:
             try:
@@ -354,6 +354,14 @@ def _register_services(hass: HomeAssistant) -> None:
                     "Client-Pubkey ueber Pairing registriert: %s...",
                     client_pubkey[:16],
                 )
+                # WICHTIG: Der laufende Agent kennt die Pubkey-Liste erst,
+                # nachdem die Integration neu geladen wurde. async_update_entry
+                # triggert zwar den _options_update_listener (der async_reload
+                # macht), aber nur wenn sich der aliase-Pflege-Zustand aendert.
+                # Deshalb hier explizit reload, damit der neue Pubkey sofort
+                # gueltig ist und die App nicht in den "Timeout, Pubkey nicht
+                # in Whitelist"-Loop laeuft.
+                await hass.config_entries.async_reload(entry.entry_id)
 
         # Pairing-JSON bauen
         pairing = {

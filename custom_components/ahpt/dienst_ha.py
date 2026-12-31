@@ -229,3 +229,71 @@ def beantworte_bauplan_version(bauplan_version: int) -> dict[str, Any]:
         "inhalt_typ": "text",
         "inhalt": json.dumps({"bauplan_version": str(bauplan_version)}),
     }
+
+
+async def beantworte_direkt(
+    hass: Any,
+    marke: str,
+    daten: dict[str, Any],
+    bauplan_entities: set[str],
+) -> dict[str, Any]:
+    """Direkter Service-Dispatch ohne Alias-Umweg.
+
+    Anders als `ha.dienst` (alias-basiert) sendet die App den
+    Service-Namen (z.B. switch.turn_on) und das Ziel (entity_id)
+    direkt. Die einzige Schranke: Das entity_id MUSS im aktuellen
+    Dashboard-Bauplan stehen.
+
+    Format der Nutzlast:
+      {service: "switch.turn_on",
+       target: {entity_id: "switch.foo"},
+       data: {...}  (optional)}
+    """
+    service = daten.get("service")
+    target = daten.get("target") or {}
+    data = daten.get("data") or {}
+
+    if not isinstance(service, str) or "." not in service:
+        return fehler_antwort(marke,
+            "Feld `service` fehlt oder hat kein Punkt-Format (z.B. switch.turn_on).")
+    if not isinstance(target, dict):
+        return fehler_antwort(marke, "Feld `target` muss ein Objekt sein.")
+    if not isinstance(data, dict):
+        return fehler_antwort(marke, "Feld `data` muss ein Objekt sein.")
+
+    # entity_id aus target extrahieren und gegen Bauplan pruefen
+    tid = target.get("entity_id")
+    ziel_ids: list[str] = []
+    if isinstance(tid, str):
+        ziel_ids = [tid]
+    elif isinstance(tid, list):
+        ziel_ids = [e for e in tid if isinstance(e, str)]
+    if not ziel_ids:
+        return fehler_antwort(marke,
+            "target.entity_id fehlt -- direkter Dispatch braucht ein Ziel.")
+
+    # Jedes Ziel muss im Bauplan sein
+    nicht_erlaubt = [e for e in ziel_ids if e not in bauplan_entities]
+    if nicht_erlaubt:
+        return fehler_antwort(marke,
+            f"Entity(s) nicht im Dashboard-Bauplan: {', '.join(nicht_erlaubt)}.")
+
+    # Service-Domain + Name auftrennen und auf HA ausfuehren
+    domain, name = service.split(".", 1)
+    try:
+        await hass.services.async_call(
+            domain, name,
+            service_data=data,
+            target=target,
+            blocking=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return fehler_antwort(marke, f"Service-Aufruf fehlgeschlagen: {exc}")
+
+    return {
+        "gefunden": True,
+        "titel": service,
+        "quelle": "homeassistant",
+        "inhalt_typ": "text",
+        "inhalt": f"{service} ausgefuehrt auf {', '.join(ziel_ids)}.",
+    }

@@ -33,6 +33,13 @@ fun MainNavigation() {
                     onZurueck = if (backStack.size > 1) {
                         { backStack.removeLastOrNull() }
                     } else null,
+                    onBauplanGeladen = {
+                        // Settings durch Main ersetzen: alle Eintraege raus,
+                        // dann Main oben drauf. Hardware-Back soll die App
+                        // verlassen, nicht zurueck in Settings.
+                        backStack.clear()
+                        backStack.add(Main)
+                    },
                 )
             }
             entry<Main> {

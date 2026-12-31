@@ -61,6 +61,7 @@ import org.json.JSONObject
 @Composable
 fun SettingsScreen(
     onZurueck: (() -> Unit)? = null,
+    onBauplanGeladen: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
@@ -267,20 +268,31 @@ fun SettingsScreen(
                             meldung = r.botschaft
                             fehler = true
                         } else {
-                            val nutzlast = r.antwort?.optJSONObject("nutzlast")
-                            if (nutzlast == null) {
-                                meldung = "Antwort ohne nutzlast."
+                            // r.antwort ist das entschluesselte Antwort-Objekt:
+                            //   {gefunden, titel, quelle, inhalt_typ, inhalt}
+                            // Der Bauplan steckt als JSON-String im inhalt-Feld.
+                            val inhalt = r.antwort?.optString("inhalt", "") ?: ""
+                            if (inhalt.isBlank()) {
+                                meldung = "Antwort ohne inhalt. Antwort: $r.antwort"
                                 fehler = true
                             } else {
                                 try {
-                                    val bauplan = Bauplan.ausJson(nutzlast)
+                                    android.util.Log.i("AHPT", "Bauplan-inhalt: $inhalt")
+                                    val bauplanJson = JSONObject(inhalt)
+                                    val bauplan = Bauplan.ausJson(bauplanJson)
+                                    for (r in bauplan.areas) {
+                                        for (ent in r.entities) {
+                                            android.util.Log.i("AHPT", "Entity ${ent.entityId} dom=${ent.domaene} schaltbar=${ent.istSchaltbar}")
+                                        }
+                                    }
                                     BauplanHalter.setze(bauplan)
                                     meldung = "Bauplan geladen: " +
                                             "${bauplan.areas.size} Raeume, " +
                                             "${bauplan.areas.sumOf { it.entities.size }} Entitaeten."
                                     fehler = false
+                                    onBauplanGeladen?.invoke()
                                 } catch (e: Exception) {
-                                    meldung = "Bauplan-Parse-Fehler: ${e.message}"
+                                    meldung = "Bauplan-Parse-Fehler: ${e.message}\nInhalt: ${inhalt.take(200)}"
                                     fehler = true
                                 }
                             }

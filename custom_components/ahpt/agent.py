@@ -37,6 +37,7 @@ from .const import (
     AKTION_BAUPLAN,
     AKTION_BAUPLAN_VERSION,
     AKTION_DIENST,
+    AKTION_DIREKT,
     AKTION_ZUSTAND,
     AKTION_ZUSTAENDE,
     ANTWORT_ALTLAST_SCHWELLE,
@@ -53,6 +54,7 @@ from .dienst_ha import (
     beantworte_bauplan,
     beantworte_bauplan_version,
     beantworte_dienst,
+    beantworte_direkt,
     beantworte_zustaende,
     beantworte_zustand,
 )
@@ -451,9 +453,9 @@ class AgentLaeufer:
         # Diese Pruefungen stehen VOR dem klartext_lesen_erlaubt-Check,
         # damit auch ein aktiver Klartext-Schalter diese Aktionen nicht
         # freigibt.
-        if inner.aktion == AKTION_DIENST:
+        if inner.aktion in (AKTION_DIENST, AKTION_DIREKT):
             return fehler_antwort(
-                marke, "ha.dienst nur ueber Noise IK (kein Klartext erlaubt)."
+                marke, f"ha.{inner.aktion} nur ueber Noise IK (kein Klartext erlaubt)."
             )
         if inner.aktion in (AKTION_ZUSTAENDE, AKTION_BAUPLAN, AKTION_BAUPLAN_VERSION):
             return fehler_antwort(
@@ -559,14 +561,13 @@ class AgentLaeufer:
                 self._hass, marke, inner.daten, self._konfig.aliase,
             )
 
-        if inner.aktion == AKTION_BAUPLAN:  # Phase 4 vollstaendiger Bauplan
-            # Zur Laufzeit erst den aktuellen Bauplan holen (dadurch
-            # bekommt die App immer den neuesten Stand bei Pairing/Refresh).
-            from .bauplan import erzeuge_bauplan  # lazy, braucht HA-Registries
-            bauplan_dict = erzeuge_bauplan(
+        if inner.aktion == AKTION_BAUPLAN:  # Dashboard-basierter Bauplan
+            # Lies das aktuelle Lovelace-Dashboard und spiegele es.
+            # Keine Whitelist, keine Aliase -- alles was der Nutzer im
+            # HA-Dashboard sieht, kommt auch in die App.
+            from .dashboard_bauplan import erzeuge_dashboard_bauplan
+            bauplan_dict = erzeuge_dashboard_bauplan(
                 self._hass,
-                whitelist=self._konfig.whitelist,
-                aliase=self._konfig.aliase,
                 bauplan_version=self._konfig.bauplan_version,
                 server_name=self._konfig.server_name,
             )
@@ -574,6 +575,21 @@ class AgentLaeufer:
 
         if inner.aktion == AKTION_BAUPLAN_VERSION:  # Phase 4 billiger Check
             return beantworte_bauplan_version(self._konfig.bauplan_version)
+
+        if inner.aktion == AKTION_DIREKT:  # Direkter Service-Dispatch
+            # Aktuellen Bauplan generieren, um die erlaubten Entities
+            # zu wissen. Ohne diese Schranke koennte die App beliebige
+            # Entities ansprechen.
+            from .dashboard_bauplan import erzeuge_dashboard_bauplan
+            bauplan = erzeuge_dashboard_bauplan(
+                self._hass,
+                bauplan_version=self._konfig.bauplan_version,
+                server_name=self._konfig.server_name,
+            )
+            erlaubte: set[str] = set((bauplan.get("entities") or {}).keys())
+            return await beantworte_direkt(
+                self._hass, marke, inner.daten, erlaubte,
+            )
 
         return _nutzlast_fehler(f"Aktion `{inner.aktion}` nicht unterstuetzt.")
 

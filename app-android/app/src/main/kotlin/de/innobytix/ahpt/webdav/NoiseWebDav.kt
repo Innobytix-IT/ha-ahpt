@@ -13,6 +13,7 @@
  */
 package de.innobytix.ahpt.webdav
 
+import android.util.Log
 import de.innobytix.ahpt.daten.Keypair
 import de.innobytix.ahpt.kern.AHPT_PROLOG
 import de.innobytix.ahpt.kern.HandshakeIK
@@ -62,6 +63,7 @@ object NoiseWebDav {
         warteSek: Int = 45,
     ): NoiseErgebnis = withContext(Dispatchers.IO) {
         val marke = zufallsMarke()
+        Log.i("AHPT", "noise anfrage marke=$marke dienst=$dienst aktion=$aktion daten=$daten")
         val basisUrl = buildString {
             append(konfig.basisUrl.trimEnd('/'))
             append('/')
@@ -108,6 +110,7 @@ object NoiseWebDav {
                 .header("User-Agent", "AHPT-Remote-Android/0.1")
                 .build()
             klient.newCall(req).execute().use { r ->
+                Log.i("AHPT", "PUT anfrage_$marke.json -> HTTP ${r.code}")
                 if (r.code !in 200..299) {
                     return@withContext NoiseErgebnis(false,
                         "PUT anfrage_$marke.json: HTTP ${r.code}")
@@ -131,9 +134,11 @@ object NoiseWebDav {
                 klient.newCall(getReq).execute().use { r ->
                     if (r.code == 200) {
                         val roh = r.body.string()
+                        Log.i("AHPT", "GET antwort_$marke.json -> 200, ${roh.length} Bytes")
                         return@withContext deuteAntwort(roh, handshake)
                     }
                     if (r.code !in listOf(200, 404)) {
+                        Log.w("AHPT", "GET antwort_$marke.json -> HTTP ${r.code}")
                         return@withContext NoiseErgebnis(false,
                             "GET antwort_$marke.json: HTTP ${r.code}")
                     }
