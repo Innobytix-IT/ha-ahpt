@@ -9,6 +9,8 @@
  */
 package de.innobytix.ahpt.ui.raumdetail
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,17 +30,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +54,7 @@ import de.innobytix.ahpt.daten.BauplanHalter
 import de.innobytix.ahpt.daten.BauplanSpeicher
 import de.innobytix.ahpt.daten.EntityBeschreibung
 import de.innobytix.ahpt.daten.KonfigHalter
+import de.innobytix.ahpt.daten.NamenSpeicher
 import de.innobytix.ahpt.daten.Schluesselspeicher
 import de.innobytix.ahpt.webdav.NoiseWebDav
 import kotlinx.coroutines.launch
@@ -64,6 +72,7 @@ fun RaumDetailScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val meldungen = remember { mutableStateMapOf<String, String>() }
+    val lokaleNamen by NamenSpeicher.namen.collectAsState()
     // Zustaende aus SharedPreferences als Startwert.
     val an = remember {
         mutableStateMapOf<String, Boolean>().apply {
@@ -71,6 +80,10 @@ fun RaumDetailScreen(
         }
     }
     val laeuft = remember { mutableStateMapOf<String, Boolean>() }
+
+    // Umbenennen-Dialog
+    var dialogEntity by remember { mutableStateOf<EntityBeschreibung?>(null) }
+    var dialogText by remember { mutableStateOf("") }
 
     Scaffold(
         modifier = modifier,
@@ -103,9 +116,14 @@ fun RaumDetailScreen(
             items(raum.entities, key = { it.entityId }) { entity ->
                 EntityKarte(
                     entity = entity,
+                    anzeigename = lokaleNamen[entity.entityId] ?: entity.name,
                     laeuftJetzt = laeuft[entity.entityId] == true,
                     an = an[entity.entityId] == true,
                     meldung = meldungen[entity.entityId],
+                    onLangdruck = {
+                        dialogEntity = entity
+                        dialogText = lokaleNamen[entity.entityId] ?: entity.name
+                    },
                     onToggle = toggle@{ neu ->
                         val konfig = KonfigHalter.konfig.value ?: return@toggle
                         val keypair = Schluesselspeicher.ladeOderErzeuge(ctx)
@@ -135,10 +153,9 @@ fun RaumDetailScreen(
                                 an[entity.entityId] = !neu  // Rollback
                                 meldungen[entity.entityId] = r.botschaft
                             } else {
-                                val inhalt = r.antwort?.optString("inhalt")
-                                if (!inhalt.isNullOrBlank()) {
-                                    meldungen[entity.entityId] = inhalt
-                                }
+                                // Erfolg: keine Nachricht -- der Switch
+                                // zeigt den neuen Zustand selbst.
+                                meldungen.remove(entity.entityId)
                             }
                             // Letzten bekannten Zustand persistieren,
                             // damit er beim Neustart der App direkt
@@ -149,6 +166,53 @@ fun RaumDetailScreen(
                     }
                 )
             }
+        }
+
+        // Umbenennen-Dialog
+        val eDiag = dialogEntity
+        if (eDiag != null) {
+            AlertDialog(
+                onDismissRequest = { dialogEntity = null },
+                title = { Text("Entitaet umbenennen") },
+                text = {
+                    Column {
+                        Text(
+                            "HA-Name: ${eDiag.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            eDiag.entityId,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = dialogText,
+                            onValueChange = { dialogText = it },
+                            label = { Text("Lokaler Name") },
+                            singleLine = true,
+                            modifier = Modifier.padding(top = 8.dp).fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        NamenSpeicher.setze(ctx, eDiag.entityId, dialogText)
+                        dialogEntity = null
+                    }) { Text("Speichern") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            NamenSpeicher.zuruecksetzen(ctx, eDiag.entityId)
+                            dialogEntity = null
+                        }) { Text("Zuruecksetzen") }
+                        TextButton(onClick = { dialogEntity = null }) {
+                            Text("Abbrechen")
+                        }
+                    }
+                }
+            )
         }
     }
 }
@@ -169,16 +233,24 @@ private fun serviceAus(domain: String): String = when (domain) {
     else -> "homeassistant.turn_off"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntityKarte(
     entity: EntityBeschreibung,
+    anzeigename: String,
     laeuftJetzt: Boolean,
     an: Boolean,
     meldung: String?,
+    onLangdruck: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = {},
+                onLongClick = onLangdruck,
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -188,14 +260,19 @@ private fun EntityKarte(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        entity.name,
+                        anzeigename,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        "${entity.domaene} · ${entity.entityId}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    // Technische Zeile nur zeigen, solange der User
+                    // keinen eigenen Namen vergeben hat -- dann ist
+                    // sie nur Rauschen.
+                    if (anzeigename == entity.name) {
+                        Text(
+                            "${entity.domaene} · ${entity.entityId}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
                 if (laeuftJetzt) {
                     CircularProgressIndicator(

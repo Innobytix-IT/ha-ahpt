@@ -45,12 +45,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.core.net.toUri
+import de.innobytix.ahpt.BuildConfig
 import de.innobytix.ahpt.daten.AutoPair
 import de.innobytix.ahpt.daten.Bauplan
 import de.innobytix.ahpt.daten.BauplanHalter
 import de.innobytix.ahpt.daten.KonfigHalter
 import de.innobytix.ahpt.daten.PairingCode
 import de.innobytix.ahpt.daten.Schluesselspeicher
+import de.innobytix.ahpt.daten.UpdatePruefer
 import de.innobytix.ahpt.scan.QrScanner
 import de.innobytix.ahpt.webdav.NoiseWebDav
 import de.innobytix.ahpt.webdav.WebDavKonfig
@@ -78,6 +83,11 @@ fun SettingsScreen(
     var fehler by remember { mutableStateOf(false) }
     var laeuft by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // Update-Check-State
+    var updateLaeuft by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateUrl by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier,
@@ -338,6 +348,66 @@ fun SettingsScreen(
                     color = if (fehler) MaterialTheme.colorScheme.error else Color(0xFF2E7D32),
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            HorizontalDivider()
+
+            // -- Teil 4: Ueber die App + Update-Check -------------------
+            Text(
+                "4) Ueber die App",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                "Installierte Version: ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    enabled = !updateLaeuft,
+                    onClick = {
+                        updateLaeuft = true
+                        updateStatus = null
+                        updateUrl = null
+                        scope.launch {
+                            val r = UpdatePruefer.pruefe(BuildConfig.VERSION_NAME)
+                            updateStatus = when {
+                                r.fehler != null -> r.fehler
+                                r.istNeuer -> "Neue Version ${r.neueVersion} verfuegbar."
+                                else -> "Du hast die neueste Version (${r.aktuelleVersion})."
+                            }
+                            updateUrl = r.apkUrl
+                            updateLaeuft = false
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (updateLaeuft) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+                    Text(if (updateLaeuft) "Pruefe..." else "Nach Update suchen")
+                }
+                updateUrl?.let { url ->
+                    Button(onClick = {
+                        ctx.startActivity(
+                            Intent(Intent.ACTION_VIEW, url.toUri())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }) { Text("Download") }
+                }
+            }
+            updateStatus?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

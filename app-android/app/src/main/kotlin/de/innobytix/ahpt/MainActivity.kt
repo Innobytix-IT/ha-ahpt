@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import de.innobytix.ahpt.daten.BauplanHalter
 import de.innobytix.ahpt.daten.KonfigHalter
+import de.innobytix.ahpt.daten.NamenSpeicher
 import de.innobytix.ahpt.ui.theme.AHPTRemoteTheme
 
 class MainActivity : ComponentActivity() {
@@ -20,6 +21,7 @@ class MainActivity : ComponentActivity() {
     // Navigation entscheidet, ob Settings oder Main gezeigt wird.
     KonfigHalter.ladeAusSpeicher(applicationContext)
     BauplanHalter.ladeAusSpeicher(applicationContext)
+    NamenSpeicher.ladeAusSpeicher(applicationContext)
 
     enableEdgeToEdge()
     setContent {
