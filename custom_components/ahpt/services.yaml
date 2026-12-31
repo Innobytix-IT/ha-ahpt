@@ -101,7 +101,7 @@ erzeuge_app_download_code:
     repo:
       name: GitHub-Repository (optional)
       description: >
-        Standard ist Innobytix-IT/homeassistant-ahpt. Fuer eigene
+        Standard ist Innobytix-IT/ha-ahpt. Fuer eigene
         Forks hier owner/repo eintragen.
       required: false
       selector:

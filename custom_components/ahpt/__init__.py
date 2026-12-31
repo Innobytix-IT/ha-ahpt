@@ -566,7 +566,7 @@ def _register_services(hass: HomeAssistant) -> None:
 
         Kein Geheimnis in diesem QR -- er darf geteilt werden.
         """
-        github_repo = call.data.get("repo", "Innobytix-IT/homeassistant-ahpt")
+        github_repo = call.data.get("repo", "Innobytix-IT/ha-ahpt")
         session = async_get_clientsession(hass)
         api_url = f"https://api.github.com/repos/{github_repo}/releases/latest"
 

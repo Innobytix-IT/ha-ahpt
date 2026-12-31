@@ -4,10 +4,10 @@
   "codeowners": ["@Innobytix-IT"],
   "config_flow": true,
   "dependencies": ["http"],
-  "documentation": "https://github.com/Innobytix-IT/homeassistant-ahpt",
+  "documentation": "https://github.com/Innobytix-IT/ha-ahpt",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/Innobytix-IT/homeassistant-ahpt/issues",
+  "issue_tracker": "https://github.com/Innobytix-IT/ha-ahpt/issues",
   "requirements": ["qrcode[pil]>=7.4.2"],
-  "version": "0.7.5"
+  "version": "0.7.6"
 }

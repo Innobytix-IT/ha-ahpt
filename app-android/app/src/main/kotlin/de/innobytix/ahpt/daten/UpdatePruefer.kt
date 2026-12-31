@@ -5,7 +5,7 @@
  * Copyright (C) 2026 Manuel Person, InnoBytix-IT
  *
  * Fragt die GitHub-API nach dem latest release von
- * Innobytix-IT/homeassistant-ahpt und vergleicht tag_name (z.B.
+ * Innobytix-IT/ha-ahpt und vergleicht tag_name (z.B.
  * "v0.7.1") mit BuildConfig.VERSION_NAME. Liefert bei Neuem die
  * APK-Download-URL. Kein Auth noetig, Public-API-Limit ist 60 req/h.
  */
@@ -28,7 +28,7 @@ data class UpdateErgebnis(
 
 object UpdatePruefer {
 
-    private const val REPO = "Innobytix-IT/homeassistant-ahpt"
+    private const val REPO = "Innobytix-IT/ha-ahpt"
 
     private val klient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
