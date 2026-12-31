@@ -332,6 +332,22 @@ CI-Release-Datei. Workarounds:
 Auf Pixel, Xiaomi, Nothing und anderen Herstellern laeuft der
 Standard-Install-Flow aus dem Browser ohne Zusatzschritt durch.
 
+### Troubleshooting: "INSTALL_FAILED_VERIFICATION_FAILURE"
+
+Wenn der Install mit *"App wurde nicht installiert"* abbricht und
+im Logcat `INSTALL_FAILED_VERIFICATION_FAILURE: Package Verification
+Result` steht, hat Google Play Services einen abgelaufenen Verifier-
+Request gecacht und blockiert damit jeden Folge-Install derselben
+Signatur. Loesung:
+
+1. *Einstellungen -> Apps -> Google Play Services -> Stoppen*
+   (oder per ADB: `adb shell am force-stop com.google.android.gms`)
+2. Install nochmal versuchen -- Play Services initialisiert sich neu
+   und der Reject-Cache ist weg.
+
+Das wirkt nach den ersten paar fehlgeschlagenen Versuchen oft Wunder
+und ist kein Dauer-Workaround.
+
 ## Lizenz
 
 Code: [AGPL-3.0-or-later](LICENSE). Dokumente: CC BY 4.0.
