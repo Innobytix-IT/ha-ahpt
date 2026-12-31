@@ -125,8 +125,8 @@ def _bauplan_aus_original_states(
     entity_ids_je_area: dict[str, list[str]] = {aid: [] for aid in sortiert}
     entity_ids_ohne_area: list[str] = []
 
-    for entity_id, state in sorted(hass.states.async_all(), key=lambda s: s[0] if isinstance(s, tuple) else s.entity_id):
-        pass  # sorted auf states iterator gibt tuples; neu machen:
+    from homeassistant.helpers import device_registry
+    dev_reg = device_registry.async_get(hass)
 
     for state in hass.states.async_all():
         entity_id = state.entity_id
@@ -136,17 +136,24 @@ def _bauplan_aus_original_states(
 
         reg_entry = ent_reg.async_get(entity_id)
         if reg_entry is not None:
+            # HA-Dashboard-Logik: Config- und Diagnostic-Entities
+            # werden NICHT im Standard-Dashboard angezeigt (Kindersicherung,
+            # Modus-Selects, Signal-Staerke, Firmware-Version etc.)
+            if reg_entry.entity_category is not None:
+                continue
             if reg_entry.disabled_by or reg_entry.hidden_by:
                 continue
             area_id = reg_entry.area_id
             if area_id is None and reg_entry.device_id is not None:
                 # Area via Device-Registry nachschlagen
-                from homeassistant.helpers import device_registry
-                dev_reg = device_registry.async_get(hass)
                 dev = dev_reg.async_get(reg_entry.device_id)
                 if dev is not None:
                     area_id = dev.area_id
         else:
+            # Entities ohne Registry-Entry (manche integrations): auch
+            # per Attribut entity_category filtern.
+            if state.attributes.get("entity_category") is not None:
+                continue
             area_id = None
 
         if area_id in versteckt:
