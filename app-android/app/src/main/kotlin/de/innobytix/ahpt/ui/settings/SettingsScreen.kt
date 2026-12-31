@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import de.innobytix.ahpt.daten.AutoPair
 import de.innobytix.ahpt.daten.Bauplan
 import de.innobytix.ahpt.daten.BauplanHalter
 import de.innobytix.ahpt.daten.KonfigHalter
@@ -130,11 +131,30 @@ fun SettingsScreen(
                             benutzer = p.konfig.benutzer
                             passwort = p.konfig.passwort
                             agentPubHex = p.agentPubkeyHex
-                            KonfigHalter.setze(p.konfig)
+                            KonfigHalter.setze(ctx, p.konfig)
                             Schluesselspeicher.setzeAgentPubkey(ctx, p.agentPubkeyHex)
-                            meldung = "QR-Code gelesen. Server: ${p.serverName}. " +
-                                    "Felder sind gefuellt. Jetzt 'Bauplan laden'."
-                            fehler = false
+
+                            // Auto-Pair: App-Pubkey per LAN an HA melden,
+                            // damit das manuelle add_client entfaellt.
+                            if (p.istAutoPairMoeglich) {
+                                val r = AutoPair.melde(
+                                    p.haLanUrl, p.pairToken, keypair.pubkeyHex
+                                )
+                                meldung = if (r.ok) {
+                                    "QR gelesen und Auto-Pair erfolgreich mit " +
+                                            "${p.serverName}. Jetzt 'Bauplan laden'."
+                                } else {
+                                    "QR gelesen (Server: ${p.serverName}). " +
+                                            "Auto-Pair fehlgeschlagen: ${r.botschaft}. " +
+                                            "Fallback: App-Pubkey unten kopieren und " +
+                                            "in HA ueber ahpt.add_client eintragen."
+                                }
+                                fehler = !r.ok
+                            } else {
+                                meldung = "QR-Code gelesen. Server: ${p.serverName}. " +
+                                        "Felder sind gefuellt. Jetzt 'Bauplan laden'."
+                                fehler = false
+                            }
                         } catch (e: QrScanner.ScanAbgebrochen) {
                             meldung = null
                             fehler = false
@@ -225,7 +245,7 @@ fun SettingsScreen(
                         val k = WebDavKonfig(basisUrl.trim(), pfad.trim(), benutzer.trim(), passwort)
                         val r = WebDavProbe.probiere(k)
                         if (r.ok) {
-                            KonfigHalter.setze(k)
+                            KonfigHalter.setze(ctx, k)
                             meldung = "WebDAV-Verbindung steht (HTTP 207)."
                             fehler = false
                         } else {
@@ -285,7 +305,7 @@ fun SettingsScreen(
                                             android.util.Log.i("AHPT", "Entity ${ent.entityId} dom=${ent.domaene} schaltbar=${ent.istSchaltbar}")
                                         }
                                     }
-                                    BauplanHalter.setze(bauplan)
+                                    BauplanHalter.setze(ctx, bauplan, inhalt)
                                     meldung = "Bauplan geladen: " +
                                             "${bauplan.areas.size} Raeume, " +
                                             "${bauplan.areas.sumOf { it.entities.size }} Entitaeten."

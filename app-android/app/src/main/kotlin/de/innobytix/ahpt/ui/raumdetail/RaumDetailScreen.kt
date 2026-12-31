@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.innobytix.ahpt.daten.BauplanHalter
+import de.innobytix.ahpt.daten.BauplanSpeicher
 import de.innobytix.ahpt.daten.EntityBeschreibung
 import de.innobytix.ahpt.daten.KonfigHalter
 import de.innobytix.ahpt.daten.Schluesselspeicher
@@ -63,7 +64,12 @@ fun RaumDetailScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val meldungen = remember { mutableStateMapOf<String, String>() }
-    val an = remember { mutableStateMapOf<String, Boolean>() }
+    // Zustaende aus SharedPreferences als Startwert.
+    val an = remember {
+        mutableStateMapOf<String, Boolean>().apply {
+            putAll(BauplanSpeicher.ladeZustaende(ctx))
+        }
+    }
     val laeuft = remember { mutableStateMapOf<String, Boolean>() }
 
     Scaffold(
@@ -134,6 +140,10 @@ fun RaumDetailScreen(
                                     meldungen[entity.entityId] = inhalt
                                 }
                             }
+                            // Letzten bekannten Zustand persistieren,
+                            // damit er beim Neustart der App direkt
+                            // wieder passt.
+                            BauplanSpeicher.speichereZustaende(ctx, an.toMap())
                             laeuft[entity.entityId] = false
                         }
                     }

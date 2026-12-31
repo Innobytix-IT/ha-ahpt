@@ -23,10 +23,14 @@ import base64
 import io
 import json
 import logging
+import secrets
+import time
 from typing import Any
 
 import voluptuous as vol
+from aiohttp import web
 
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -62,8 +66,95 @@ from .webdav import WebDAVKlient
 _LOGGER = logging.getLogger(__name__)
 
 
+_PAIR_TOKEN_TTL = 600  # 10 Minuten
+# Eigener Top-Level-Key in hass.data: ins DOMAIN-Bucket darf NICHT,
+# weil das als ConfigEntry-Map iteriert wird.
+_PAIR_TOKENS_KEY = "ahpt_pair_tokens"
+
+
+class AhptPairView(HomeAssistantView):
+    """POST /api/ahpt/pair -- App meldet ihren Pubkey mit Pairing-Token.
+
+    Kein Auth-Header noetig: das Pairing-Token im Body ist die Schranke.
+    Token ist 10 Minuten gueltig und einmalig (wird nach Erfolg geloescht).
+
+    Erwartet JSON: {"token": "...", "pubkey": "<64 hex>"}
+    Antwort: {"ok": true, "server": "<server_name>"} oder HTTP-4xx.
+    """
+    url = "/api/ahpt/pair"
+    name = "api:ahpt:pair"
+    requires_auth = False  # Token selbst ist die Auth
+
+    async def post(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        try:
+            body = await request.json()
+        except Exception:
+            return self.json_message("Ungueltiges JSON.", status_code=400)
+
+        token = (body.get("token") or "").strip()
+        pubkey = (body.get("pubkey") or "").strip().lower()
+        if not token or not pubkey:
+            return self.json_message(
+                "token und pubkey sind Pflicht.", status_code=400
+            )
+        try:
+            pubkey_aus_text(pubkey)
+        except ValueError as exc:
+            return self.json_message(
+                f"Pubkey ungueltig: {exc}", status_code=400
+            )
+
+        store: dict[str, tuple[str, float]] = (
+            hass.data.get(_PAIR_TOKENS_KEY, {})
+        )
+        jetzt = time.monotonic()
+        # Abgelaufene Tokens raeumen
+        tot = [t for t, (_eid, exp) in store.items() if exp < jetzt]
+        for t in tot:
+            store.pop(t, None)
+
+        eintrag = store.get(token)
+        if eintrag is None:
+            return self.json_message(
+                "Token unbekannt oder abgelaufen.", status_code=403
+            )
+        entry_id, _exp = eintrag
+
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            store.pop(token, None)
+            return self.json_message(
+                "Config-Entry nicht mehr vorhanden.", status_code=410
+            )
+
+        liste = list(entry.options.get(CONF_CLIENT_PUBKEYS, []))
+        if pubkey not in liste:
+            liste.append(pubkey)
+            hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
+            )
+            _LOGGER.info("Auto-Pair: App-Pubkey eingetragen: %s...", pubkey[:16])
+            await hass.config_entries.async_reload(entry.entry_id)
+        else:
+            _LOGGER.info(
+                "Auto-Pair: Pubkey war schon drin (%s...), nur Token eingeloest.",
+                pubkey[:16],
+            )
+
+        # Token ist verbraucht
+        store.pop(token, None)
+
+        server_name = entry.data.get(CONF_SERVER_NAME,
+            hass.config.location_name or "Home Assistant")
+        return self.json({"ok": True, "server": server_name})
+
+
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Globale Services einmalig registrieren."""
+    hass.data.setdefault(_PAIR_TOKENS_KEY, {})
+    hass.http.register_view(AhptPairView())
     _register_services(hass)
     return True
 
@@ -363,6 +454,26 @@ def _register_services(hass: HomeAssistant) -> None:
                 # in Whitelist"-Loop laeuft.
                 await hass.config_entries.async_reload(entry.entry_id)
 
+        # Auto-Pair-Token erzeugen (10 min TTL).
+        # Die App schickt diesen Token + ihren Pubkey per LAN an /api/ahpt/pair,
+        # HA traegt ihn automatisch in die Whitelist ein.
+        pair_token = secrets.token_hex(16)
+        store = hass.data.setdefault(_PAIR_TOKENS_KEY, {})
+        store[pair_token] = (entry_id, time.monotonic() + _PAIR_TOKEN_TTL)
+
+        # HA-LAN-URL: bevorzugt internal_url (vom User gesetzt),
+        # sonst versuchen, selber zu raten.
+        ha_lan_url = hass.config.internal_url or ""
+        if not ha_lan_url:
+            # Fallback: aus hass.config.api, falls verfuegbar
+            try:
+                host = hass.config.api.local_ip if hass.config.api else None
+                port = hass.config.api.port if hass.config.api else 8123
+                if host:
+                    ha_lan_url = f"http://{host}:{port}"
+            except Exception:
+                pass
+
         # Pairing-JSON bauen
         pairing = {
             "v": 1,
@@ -373,6 +484,8 @@ def _register_services(hass: HomeAssistant) -> None:
             "agent_pubkey_hex": kp.oeffentlich_hex,
             "server_name": entry.data.get(CONF_SERVER_NAME,
                 hass.config.location_name or "Home Assistant"),
+            "ha_lan_url": ha_lan_url,
+            "pair_token": pair_token,
         }
         kodiert = base64.urlsafe_b64encode(
             json.dumps(pairing, separators=(",", ":")).encode("utf-8")

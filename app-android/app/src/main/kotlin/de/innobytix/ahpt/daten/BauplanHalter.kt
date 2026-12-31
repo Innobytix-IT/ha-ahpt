@@ -12,6 +12,7 @@
  */
 package de.innobytix.ahpt.daten
 
+import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -20,7 +21,22 @@ object BauplanHalter {
     private val _bauplan = MutableStateFlow<Bauplan?>(null)
     val bauplan: StateFlow<Bauplan?> = _bauplan
 
+    /** Nur in-memory setzen. */
     fun setze(b: Bauplan) { _bauplan.value = b }
+
+    /** In-memory setzen und das rohe HA-JSON persistieren. */
+    fun setze(ctx: Context, b: Bauplan, rohJsonString: String) {
+        _bauplan.value = b
+        BauplanSpeicher.speichereBauplan(ctx, rohJsonString)
+    }
+
+    /** Beim App-Start einmal: Bauplan aus SharedPrefs holen. */
+    fun ladeAusSpeicher(ctx: Context) {
+        if (_bauplan.value == null) {
+            BauplanSpeicher.ladeBauplan(ctx)?.let { _bauplan.value = it }
+        }
+    }
+
     fun aktuell(): Bauplan? = _bauplan.value
 }
 

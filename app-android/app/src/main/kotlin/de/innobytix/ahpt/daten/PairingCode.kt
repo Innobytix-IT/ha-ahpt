@@ -23,7 +23,14 @@ data class PairingDaten(
     val konfig: WebDavKonfig,
     val agentPubkeyHex: String,
     val serverName: String,
-)
+    /** HA-URL im LAN, z.B. "http://192.168.1.10:8123". Leer = kein Auto-Pair. */
+    val haLanUrl: String = "",
+    /** 32-Hex-Token, 10 min gueltig. Leer = kein Auto-Pair. */
+    val pairToken: String = "",
+) {
+    val istAutoPairMoeglich: Boolean
+        get() = haLanUrl.isNotBlank() && pairToken.isNotBlank()
+}
 
 object PairingCode {
 
@@ -70,6 +77,8 @@ object PairingCode {
             konfig = k,
             agentPubkeyHex = agent,
             serverName = json.optString("server_name", "Home Assistant"),
+            haLanUrl = json.optString("ha_lan_url", "").trim(),
+            pairToken = json.optString("pair_token", "").trim(),
         )
     }
 }

@@ -8,11 +8,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import de.innobytix.ahpt.daten.BauplanHalter
+import de.innobytix.ahpt.daten.KonfigHalter
 import de.innobytix.ahpt.ui.theme.AHPTRemoteTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+
+    // Persistente Zustaende aus SharedPreferences laden, bevor
+    // Navigation entscheidet, ob Settings oder Main gezeigt wird.
+    KonfigHalter.ladeAusSpeicher(applicationContext)
+    BauplanHalter.ladeAusSpeicher(applicationContext)
 
     enableEdgeToEdge()
     setContent {
