@@ -1,6 +1,6 @@
 {
   "domain": "ahpt",
-  "name": "AHPT Remote",
+  "name": "HA-AHPT",
   "codeowners": ["@Innobytix-IT"],
   "config_flow": true,
   "dependencies": [],
@@ -9,5 +9,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Innobytix-IT/homeassistant-ahpt/issues",
   "requirements": ["aiohttp>=3.9.0", "qrcode[pil]>=7.4.2"],
-  "version": "0.7.3"
+  "version": "0.7.4"
 }

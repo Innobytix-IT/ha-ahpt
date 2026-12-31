@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "AHPT Remote",
+        "title": "HA-AHPT",
         "description": "Waehle deinen WebDAV-Anbieter. 'Beliebiger WebDAV-Server' ist der allgemeine Fall -- jeder RFC-4918-konforme Server funktioniert. Die weiteren Eintraege sind nur Bedienhilfen fuer gaengige Anbieter.",
         "data": {
           "hoster": "WebDAV-Anbieter"

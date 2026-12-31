@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="custom_components/ahpt/icon.png" alt="AHPT Remote" width="160" height="160">
+  <img src="custom_components/ahpt/icon.png" alt="HA-AHPT" width="160" height="160">
 </p>
 
 <h1 align="center">AHPT fuer Home Assistant</h1>
@@ -229,7 +229,7 @@ Kurzform:
 1. HACS in Home Assistant installieren.
 2. HACS -> Integrations -> Drei-Punkte-Menue -> *Custom repositories*.
 3. URL dieses Repos eintragen, Typ *Integration*.
-4. *AHPT Remote* installieren, HA neustarten.
+4. *HA-AHPT* installieren, HA neustarten.
 5. *Einstellungen -> Geraete & Dienste -> Integration hinzufuegen -> AHPT*.
 
 Der Config-Flow fragt dann nach WebDAV-Hoster, Zugangsdaten und erzeugt
