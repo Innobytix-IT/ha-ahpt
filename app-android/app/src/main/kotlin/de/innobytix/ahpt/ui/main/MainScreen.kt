@@ -65,7 +65,7 @@ fun MainScreen(
         modifier = modifier,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(bauplan?.serverName ?: "AHPT Remote") },
+                title = { Text(bauplan?.serverName ?: "HA-AHPT") },
                 actions = {
                     IconButton(onClick = { onItemClick(Settings) }) {
                         Icon(Icons.Default.Settings, contentDescription = "Einrichtung")

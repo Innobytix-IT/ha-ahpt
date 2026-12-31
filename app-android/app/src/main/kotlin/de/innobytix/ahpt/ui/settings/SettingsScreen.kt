@@ -233,7 +233,8 @@ fun SettingsScreen(
                 )
             }
 
-            AusklappCard(titel = "3) Verbindung pruefen und Bauplan laden") {
+            // Haupt-Buttons direkt sichtbar, ausserhalb der AusklappCards --
+            // sind der wichtigste Flow, deshalb nie zugeklappt.
             Button(
                 enabled = !laeuft && benutzer.isNotBlank() && passwort.isNotBlank(),
                 onClick = {
@@ -338,7 +339,6 @@ fun SettingsScreen(
                     fontFamily = FontFamily.Monospace,
                 )
             }
-            }  // Ende AusklappCard "3)"
 
             AusklappCard(titel = "4) Ueber die App") {
             val installerStatus by AppInstaller.status.collectAsState()
