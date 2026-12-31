@@ -235,11 +235,39 @@ Kurzform:
 Der Config-Flow fragt dann nach WebDAV-Hoster, Zugangsdaten und erzeugt
 den Pairing-QR fuer den ersten Client.
 
+## HA-Services aufrufen
+
+Alle AHPT-Services werden ueber die HA-Entwicklerwerkzeuge gestartet:
+
+* Navigation: *Einstellungen -> Entwicklerwerkzeuge -> Aktionen*
+* Direkt-URL: `/developer-tools/action` (HA leitet intern auf
+  `/config/tools/action` um -- beide URLs funktionieren)
+* YAML-Modus einschalten (oben rechts), dann:
+
+```yaml
+action: ahpt.<service_name>
+data:
+  <optionale_parameter>: <wert>
+```
+
+Verfuegbare Services (alle als Developer-Services registriert):
+
+| Service                           | Zweck                                    |
+|-----------------------------------|------------------------------------------|
+| `ahpt.erzeuge_app_download_code`  | QR mit APK-Download-URL                  |
+| `ahpt.erzeuge_pairing_code`       | QR mit WebDAV-Zugang + Agent-Pubkey      |
+| `ahpt.add_client`                 | App-Pubkey in die Whitelist eintragen    |
+| `ahpt.remove_client`              | App-Pubkey wieder sperren                |
+| `ahpt.show_pubkey`                | Agent-Pubkey anzeigen (Response)         |
+| `ahpt.add_alias` / `remove_alias` | Alias-Pflege (meist nicht noetig,        |
+|                                   | der direkte Service-Dispatch ab v0.5.0   |
+|                                   | braucht keine Aliase)                    |
+
 ## App installieren
 
 Die AHPT-Companion-App fuer Android laedst du direkt aus Home Assistant:
 
-1. In HA *Entwicklerwerkzeuge -> Aktionen* den Service
+1. In HA (*Entwicklerwerkzeuge -> Aktionen*, siehe oben) den Service
    `ahpt.erzeuge_app_download_code` aufrufen.
 2. In der nun erscheinenden Benachrichtigung den QR-Code mit der
    Handy-Kamera scannen -- der Browser startet den APK-Download.
