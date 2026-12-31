@@ -70,6 +70,10 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.material.icons.extended)
+
+  // Google Code Scanner (nutzt GMS-System-Scanner-UI, kein CAMERA-Permission noetig)
+  implementation(libs.play.services.code.scanner)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests

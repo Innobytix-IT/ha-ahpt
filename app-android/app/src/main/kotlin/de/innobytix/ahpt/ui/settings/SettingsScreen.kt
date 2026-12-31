@@ -1,0 +1,318 @@
+/*
+ * SettingsScreen.kt -- Einmaliges Einrichten + Pairing + Bauplan laden
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ * Copyright (C) 2026 Manuel Person, InnoBytix-IT
+ */
+package de.innobytix.ahpt.ui.settings
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import de.innobytix.ahpt.daten.Bauplan
+import de.innobytix.ahpt.daten.BauplanHalter
+import de.innobytix.ahpt.daten.KonfigHalter
+import de.innobytix.ahpt.daten.PairingCode
+import de.innobytix.ahpt.daten.Schluesselspeicher
+import de.innobytix.ahpt.scan.QrScanner
+import de.innobytix.ahpt.webdav.NoiseWebDav
+import de.innobytix.ahpt.webdav.WebDavKonfig
+import de.innobytix.ahpt.webdav.WebDavProbe
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    onZurueck: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    val keypair = remember { Schluesselspeicher.ladeOderErzeuge(ctx) }
+
+    val vorhanden = KonfigHalter.konfig.value
+    var basisUrl by remember { mutableStateOf(vorhanden?.basisUrl ?: "https://webdav.mc.gmx.net") }
+    var pfad by remember { mutableStateOf(vorhanden?.pfad ?: "ha-ahpt") }
+    var benutzer by remember { mutableStateOf(vorhanden?.benutzer ?: "") }
+    var passwort by remember { mutableStateOf(vorhanden?.passwort ?: "") }
+    var agentPubHex by remember { mutableStateOf(Schluesselspeicher.ladeAgentPubkey(ctx) ?: "") }
+    var meldung by remember { mutableStateOf<String?>(null) }
+    var fehler by remember { mutableStateOf(false) }
+    var laeuft by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = { Text("Einrichtung") },
+                navigationIcon = {
+                    if (onZurueck != null) {
+                        IconButton(onClick = onZurueck) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurueck")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+    ) { inner ->
+        Column(
+            modifier = Modifier
+                .padding(inner)
+                .padding(16.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // -- Schnellweg: QR-Code scannen ----------------------------
+            Text(
+                "Schnellweg: QR-Code scannen",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                "In HA den Dienst 'ahpt.erzeuge_pairing_code' aufrufen. " +
+                        "Die persistent_notification zeigt einen QR-Code mit allen " +
+                        "Daten. Hier scannen -- die Felder unten werden gefuellt.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Button(
+                enabled = !laeuft,
+                onClick = {
+                    laeuft = true
+                    meldung = null
+                    scope.launch {
+                        try {
+                            val roh = QrScanner.scanne(ctx)
+                            val p = PairingCode.entpacken(roh)
+                            basisUrl = p.konfig.basisUrl
+                            pfad = p.konfig.pfad
+                            benutzer = p.konfig.benutzer
+                            passwort = p.konfig.passwort
+                            agentPubHex = p.agentPubkeyHex
+                            KonfigHalter.setze(p.konfig)
+                            Schluesselspeicher.setzeAgentPubkey(ctx, p.agentPubkeyHex)
+                            meldung = "QR-Code gelesen. Server: ${p.serverName}. " +
+                                    "Felder sind gefuellt. Jetzt 'Bauplan laden'."
+                            fehler = false
+                        } catch (e: QrScanner.ScanAbgebrochen) {
+                            meldung = null
+                            fehler = false
+                        } catch (e: Exception) {
+                            meldung = "Scan-Fehler: ${e.message}"
+                            fehler = true
+                        }
+                        laeuft = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("QR-Code scannen") }
+
+            HorizontalDivider()
+
+            // -- Teil 1: WebDAV-Konto -----------------------------------
+            Text(
+                "1) WebDAV-Konto beim Hoster (oder vom QR-Code)",
+                style = MaterialTheme.typography.titleMedium
+            )
+            OutlinedTextField(
+                value = basisUrl, onValueChange = { basisUrl = it },
+                label = { Text("Basis-URL") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = pfad, onValueChange = { pfad = it },
+                label = { Text("Pfad") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = benutzer, onValueChange = { benutzer = it },
+                label = { Text("Benutzer (E-Mail)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = passwort, onValueChange = { passwort = it },
+                label = { Text("App-Passwort") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            HorizontalDivider()
+
+            // -- Teil 2: Pairing ----------------------------------------
+            Text(
+                "2) Pairing mit HA-Agent",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                "Dein App-Pubkey (trage ihn in HA ueber den Service " +
+                        "ahpt.add_client ein, Parameter 'pubkey'):",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = keypair.pubkeyHex,
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = { kopieren(ctx, keypair.pubkeyHex, "App-Pubkey") },
+                    modifier = Modifier.padding(start = 8.dp)
+                ) { Text("Kopieren") }
+            }
+            OutlinedTextField(
+                value = agentPubHex, onValueChange = { agentPubHex = it },
+                label = { Text("Agent-Pubkey (64 Hex, aus HA Service ahpt.show_pubkey)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            HorizontalDivider()
+
+            // -- Teil 3: Verbindung speichern + Bauplan laden -----------
+            Text(
+                "3) Verbindung pruefen und Bauplan laden",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Button(
+                enabled = !laeuft && benutzer.isNotBlank() && passwort.isNotBlank(),
+                onClick = {
+                    laeuft = true
+                    meldung = null
+                    scope.launch {
+                        val k = WebDavKonfig(basisUrl.trim(), pfad.trim(), benutzer.trim(), passwort)
+                        val r = WebDavProbe.probiere(k)
+                        if (r.ok) {
+                            KonfigHalter.setze(k)
+                            meldung = "WebDAV-Verbindung steht (HTTP 207)."
+                            fehler = false
+                        } else {
+                            meldung = "WebDAV: HTTP ${r.httpKode} -- ${r.botschaft}"
+                            fehler = true
+                        }
+                        laeuft = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Verbindung pruefen & speichern") }
+
+            Button(
+                enabled = !laeuft && agentPubHex.length == 64 &&
+                        benutzer.isNotBlank() && passwort.isNotBlank(),
+                onClick = {
+                    laeuft = true
+                    meldung = null
+                    scope.launch {
+                        val k = WebDavKonfig(basisUrl.trim(), pfad.trim(), benutzer.trim(), passwort)
+                        KonfigHalter.setze(k)
+                        Schluesselspeicher.setzeAgentPubkey(ctx, agentPubHex)
+                        val agentBytes = try {
+                            de.innobytix.ahpt.kern.hexZuBytes(agentPubHex.trim().lowercase())
+                        } catch (e: Exception) {
+                            meldung = "Agent-Pubkey ist kein gueltiges Hex: ${e.message}"
+                            fehler = true
+                            laeuft = false
+                            return@launch
+                        }
+                        val r = NoiseWebDav.anfrage(
+                            konfig = k,
+                            clientKeypair = keypair,
+                            agentPubkey = agentBytes,
+                            dienst = "ha",
+                            aktion = "bauplan",
+                            daten = JSONObject(),
+                        )
+                        if (!r.ok) {
+                            meldung = r.botschaft
+                            fehler = true
+                        } else {
+                            val nutzlast = r.antwort?.optJSONObject("nutzlast")
+                            if (nutzlast == null) {
+                                meldung = "Antwort ohne nutzlast."
+                                fehler = true
+                            } else {
+                                try {
+                                    val bauplan = Bauplan.ausJson(nutzlast)
+                                    BauplanHalter.setze(bauplan)
+                                    meldung = "Bauplan geladen: " +
+                                            "${bauplan.areas.size} Raeume, " +
+                                            "${bauplan.areas.sumOf { it.entities.size }} Entitaeten."
+                                    fehler = false
+                                } catch (e: Exception) {
+                                    meldung = "Bauplan-Parse-Fehler: ${e.message}"
+                                    fehler = true
+                                }
+                            }
+                        }
+                        laeuft = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (laeuft) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                }
+                Text(if (laeuft) "Laedt..." else "Bauplan laden (Noise IK)")
+            }
+
+            meldung?.let {
+                Text(
+                    it,
+                    color = if (fehler) MaterialTheme.colorScheme.error else Color(0xFF2E7D32),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+private fun kopieren(ctx: Context, text: String, label: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}

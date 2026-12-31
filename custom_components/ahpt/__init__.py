@@ -19,6 +19,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 from __future__ import annotations
 
+import base64
+import io
+import json
 import logging
 from typing import Any
 
@@ -222,6 +225,10 @@ _SCHEMA_NAME_NUR = vol.Schema({
     vol.Required("name"): str,
 })
 
+_SCHEMA_PAIRING = vol.Schema({
+    vol.Optional("client_pubkey"): vol.All(str, vol.Length(min=43, max=64)),
+})
+
 
 def _register_services(hass: HomeAssistant) -> None:
     async def ahpt_add_client(call: ServiceCall) -> None:
@@ -302,6 +309,102 @@ def _register_services(hass: HomeAssistant) -> None:
                 out[entry_id] = kp.oeffentlich_hex
         return out
 
+    async def ahpt_erzeuge_pairing_code(call: ServiceCall) -> ServiceResponse:
+        """Erzeugt einen Pairing-Code fuer die AHPT-Remote-App.
+
+        Nimmt den ersten konfigurierten ConfigEntry, packt seine
+        WebDAV-Zugangsdaten + den Agent-Pubkey in ein JSON, encodiert
+        als base64url und zeigt eine persistent_notification mit der
+        URI und einem QR-Code an.
+
+        Optional 'client_pubkey'-Parameter: wird gleich zur Whitelist
+        hinzugefuegt (spart das manuelle add_client).
+
+        WARNUNG: Der Pairing-Code enthaelt das WebDAV-Passwort im
+        Klartext. Nach dem Scan die Notification bitte loeschen.
+        """
+        # Ersten Entry nehmen
+        entries = list(hass.data.get(DOMAIN, {}).items())
+        if not entries:
+            raise vol.Invalid("Keine AHPT-Integration konfiguriert.")
+        entry_id, bucket = entries[0]
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            raise vol.Invalid(f"ConfigEntry {entry_id} nicht gefunden.")
+
+        kp = bucket.get("keypair")
+        if kp is None:
+            raise vol.Invalid("Kein Agent-Keypair vorhanden.")
+
+        # Optionaler Client-Pubkey: gleich eintragen
+        client_pubkey = call.data.get("client_pubkey")
+        if client_pubkey:
+            try:
+                pubkey_aus_text(client_pubkey)
+            except ValueError as exc:
+                raise vol.Invalid(f"client_pubkey ungueltig: {exc}") from exc
+            liste = list(entry.options.get(CONF_CLIENT_PUBKEYS, []))
+            if client_pubkey not in liste:
+                liste.append(client_pubkey)
+                hass.config_entries.async_update_entry(
+                    entry,
+                    options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
+                )
+                _LOGGER.info(
+                    "Client-Pubkey ueber Pairing registriert: %s...",
+                    client_pubkey[:16],
+                )
+
+        # Pairing-JSON bauen
+        pairing = {
+            "v": 1,
+            "webdav_url": entry.data.get(CONF_WEBDAV_URL, ""),
+            "pfad": entry.data.get(CONF_PFAD, ""),
+            "benutzer": entry.data.get(CONF_BENUTZER, ""),
+            "passwort": entry.data.get(CONF_PASSWORT, ""),
+            "agent_pubkey_hex": kp.oeffentlich_hex,
+            "server_name": entry.data.get(CONF_SERVER_NAME,
+                hass.config.location_name or "Home Assistant"),
+        }
+        kodiert = base64.urlsafe_b64encode(
+            json.dumps(pairing, separators=(",", ":")).encode("utf-8")
+        ).rstrip(b"=").decode("ascii")
+        uri = f"ahpt://pair/{kodiert}"
+
+        # QR-Code als PNG, base64-eingebettet in Markdown
+        qr_html = ""
+        try:
+            import qrcode
+            from qrcode.constants import ERROR_CORRECT_M
+            img = qrcode.make(uri, error_correction=ERROR_CORRECT_M, box_size=6, border=2)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            qr_html = f"![QR]({'data:image/png;base64,'}{img_b64})"
+        except Exception as exc:
+            qr_html = (
+                f"QR-Code konnte nicht erzeugt werden ({exc}). "
+                "Kopiere die URI unten und uebertrage sie manuell."
+            )
+
+        nachricht = (
+            f"{qr_html}\n\n"
+            "**Mit der AHPT-Remote-App scannen oder die URI einfuegen.**\n\n"
+            "Nach dem Scan diese Notification bitte loeschen -- sie enthaelt "
+            "das WebDAV-Passwort und den Agent-Pubkey im Klartext.\n\n"
+            f"```\n{uri}\n```"
+        )
+        await hass.services.async_call(
+            "persistent_notification", "create",
+            {
+                "title": "AHPT: Pairing-Code",
+                "message": nachricht,
+                "notification_id": "ahpt_pairing_code",
+            },
+            blocking=False,
+        )
+        return {"uri": uri}
+
     hass.services.async_register(DOMAIN, "add_client", ahpt_add_client, schema=_SCHEMA_PUBKEY)
     hass.services.async_register(DOMAIN, "remove_client", ahpt_remove_client, schema=_SCHEMA_PUBKEY_NUR)
     hass.services.async_register(DOMAIN, "add_alias", ahpt_add_alias, schema=_SCHEMA_ALIAS_ADD)
@@ -309,4 +412,9 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "show_pubkey", ahpt_show_pubkey,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "erzeuge_pairing_code", ahpt_erzeuge_pairing_code,
+        schema=_SCHEMA_PAIRING,
+        supports_response=SupportsResponse.OPTIONAL,
     )

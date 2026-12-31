@@ -52,8 +52,15 @@ import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.math.ec.rfc7748.X25519
 import java.security.SecureRandom
 
-/** Bindet den Handshake an DIESES Protokoll -- muss beim Agenten gleich sein. */
-val AHPT_PROLOG: ByteArray = "AHPT-Privat/1".toByteArray(Charsets.UTF_8)
+/** Bindet den Handshake an DIESES Protokoll -- muss beim Agenten gleich sein.
+ *
+ *  HA-Integration-Pendant: `NOISE_PROLOGUE = b"AHPT/1"` in
+ *  custom_components/ahpt/const.py. Die alte AHPT-Cloud-App nutzte
+ *  "AHPT-Privat/1"; fuer die Interop mit der HA-Integration muessen
+ *  beide Seiten exakt denselben Prolog nutzen, sonst scheitert der
+ *  Handshake stillschweigend.
+ */
+val AHPT_PROLOG: ByteArray = "AHPT/1".toByteArray(Charsets.UTF_8)
 
 class NoiseFehler(meldung: String) : Exception(meldung)
 

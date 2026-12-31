@@ -1,24 +1,37 @@
 /*
- * MainScreen.kt -- Phase-4-App, erster Schritt: Verbindungstest
+ * MainScreen.kt -- Hauptbildschirm mit zwei Tabs: Raeume + Favoriten
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  * Copyright (C) 2026 Manuel Person, InnoBytix-IT
  */
 package de.innobytix.ahpt.ui.main
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -26,22 +39,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import de.innobytix.ahpt.R
-import de.innobytix.ahpt.ui.theme.AHPTRemoteTheme
-import de.innobytix.ahpt.webdav.WebDavKonfig
-import de.innobytix.ahpt.webdav.WebDavProbe
-import kotlinx.coroutines.launch
+import de.innobytix.ahpt.RaumDetail
+import de.innobytix.ahpt.Settings
+import de.innobytix.ahpt.daten.BauplanHalter
+import de.innobytix.ahpt.daten.Raum
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,114 +58,120 @@ fun MainScreen(
     onItemClick: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var basisUrl by remember { mutableStateOf("https://webdav.mc.gmx.net") }
-    var pfad by remember { mutableStateOf("ha-ahpt") }
-    var benutzer by remember { mutableStateOf("") }
-    var passwort by remember { mutableStateOf("") }
-    var ergebnis by remember { mutableStateOf<String?>(null) }
-    var fehler by remember { mutableStateOf(false) }
-    var laeuft by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(0) }
+    val bauplan by BauplanHalter.bauplan.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = { Text(bauplan?.serverName ?: "AHPT Remote") },
+                actions = {
+                    IconButton(onClick = { onItemClick(Settings) }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Einrichtung")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.primary
                 )
             )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .padding(innerPadding)
-                .padding(16.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "Phase 4 — Schritt 1: Verbindungstest",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                "Pruefe mit PROPFIND Depth:0, ob dein WebDAV-Konto " +
-                        "erreichbar ist und die Zugangsdaten passen.",
-                style = MaterialTheme.typography.bodySmall
-            )
-
-            OutlinedTextField(
-                value = basisUrl,
-                onValueChange = { basisUrl = it },
-                label = { Text("WebDAV-Basis-URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pfad,
-                onValueChange = { pfad = it },
-                label = { Text("Pfad (z.B. ha-ahpt)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = benutzer,
-                onValueChange = { benutzer = it },
-                label = { Text("Benutzer (E-Mail-Adresse)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = passwort,
-                onValueChange = { passwort = it },
-                label = { Text("App-Passwort") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                enabled = !laeuft && benutzer.isNotBlank() && passwort.isNotBlank(),
-                onClick = {
-                    laeuft = true
-                    ergebnis = null
-                    scope.launch {
-                        val r = WebDavProbe.probiere(
-                            WebDavKonfig(basisUrl.trim(), pfad.trim(), benutzer.trim(), passwort)
-                        )
-                        ergebnis = "HTTP ${r.httpKode}\n${r.botschaft}"
-                        fehler = !r.ok
-                        laeuft = false
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (laeuft) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(end = 8.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-                Text(if (laeuft) "Pruefe..." else "Verbindung testen")
-            }
-
-            ergebnis?.let {
-                Text(
-                    it,
-                    color = if (fehler) MaterialTheme.colorScheme.error else Color(0xFF2E7D32),
-                    style = MaterialTheme.typography.bodyMedium
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                    label = { Text("Raeume") }
                 )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Default.Star, contentDescription = null) },
+                    label = { Text("Favoriten") }
+                )
+            }
+        }
+    ) { inner ->
+        Box(modifier = Modifier.padding(inner)) {
+            when (tab) {
+                0 -> RaeumeTab(
+                    raeume = bauplan?.areas ?: emptyList(),
+                    onRaumClick = { onItemClick(RaumDetail(it.id)) },
+                )
+                1 -> FavoritenTab()
             }
         }
     }
 }
 
-@Preview(showBackground = true, showSystemUi = true)
 @Composable
-fun MainScreenPreview() {
-    AHPTRemoteTheme { MainScreen(onItemClick = {}) }
+private fun RaeumeTab(raeume: List<Raum>, onRaumClick: (Raum) -> Unit) {
+    if (raeume.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Noch kein Bauplan geladen.\n\n" +
+                        "Oeffne die Einrichtung (Zahnrad oben rechts) und " +
+                        "lade den Bauplan.",
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 150.dp),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(raeume, key = { it.id }) { raum ->
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(130.dp)
+                    .clickable { onRaumClick(raum) }
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Icon(
+                        Icons.Default.Home,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            raum.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "${raum.entities.size} Entitaet${if (raum.entities.size == 1) "" else "en"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoritenTab() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            "Favoriten -- demnaechst.\n\nLang-Tipp auf eine Entitaet in der\n" +
+                    "Raum-Ansicht fuegt sie hinzu.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
 }

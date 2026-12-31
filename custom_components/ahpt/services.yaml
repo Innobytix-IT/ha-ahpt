@@ -72,3 +72,20 @@ show_pubkey:
   description: >
     Gibt den oeffentlichen Teil des Agent-Keypairs je Config-Entry
     zurueck -- den brauchen Clients zum Pairen.
+
+erzeuge_pairing_code:
+  name: Pairing-Code fuer AHPT-Remote-App erzeugen
+  description: >
+    Erzeugt eine Pairing-URI (WebDAV-Zugangsdaten + Agent-Pubkey)
+    und zeigt sie als persistent_notification samt QR-Code an.
+    Nach dem Scan die Notification bitte loeschen -- sie enthaelt
+    das WebDAV-Passwort im Klartext.
+  fields:
+    client_pubkey:
+      name: Client-Pubkey (optional)
+      description: >
+        Wenn die App ihren Pubkey schon vorher gemeldet hat, hier
+        eintragen -- wird dann gleich zur Whitelist hinzugefuegt.
+      required: false
+      selector:
+        text:
