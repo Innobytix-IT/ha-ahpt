@@ -30,7 +30,6 @@ from typing import Any
 import voluptuous as vol
 from aiohttp import web
 
-from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -72,89 +71,101 @@ _PAIR_TOKEN_TTL = 600  # 10 Minuten
 _PAIR_TOKENS_KEY = "ahpt_pair_tokens"
 
 
-class AhptPairView(HomeAssistantView):
-    """POST /api/ahpt/pair -- App meldet ihren Pubkey mit Pairing-Token.
+def _baue_pair_view():
+    """View-Klasse erst zur Setup-Zeit bauen (lazy import von HA).
 
-    Kein Auth-Header noetig: das Pairing-Token im Body ist die Schranke.
-    Token ist 10 Minuten gueltig und einmalig (wird nach Erfolg geloescht).
-
-    Erwartet JSON: {"token": "...", "pubkey": "<64 hex>"}
-    Antwort: {"ok": true, "server": "<server_name>"} oder HTTP-4xx.
+    Spart den schweren homeassistant-Import beim Test, der nur
+    auto_aliase & Co. anfasst und homeassistant.components nicht
+    installiert hat.
     """
-    url = "/api/ahpt/pair"
-    name = "api:ahpt:pair"
-    requires_auth = False  # Token selbst ist die Auth
+    from homeassistant.components.http import HomeAssistantView
 
-    async def post(self, request: web.Request) -> web.Response:
-        hass: HomeAssistant = request.app["hass"]
-        try:
-            body = await request.json()
-        except Exception:
-            return self.json_message("Ungueltiges JSON.", status_code=400)
+    class AhptPairView(HomeAssistantView):
+        """POST /api/ahpt/pair -- App meldet ihren Pubkey mit Pairing-Token.
 
-        token = (body.get("token") or "").strip()
-        pubkey = (body.get("pubkey") or "").strip().lower()
-        if not token or not pubkey:
-            return self.json_message(
-                "token und pubkey sind Pflicht.", status_code=400
+        Kein Auth-Header noetig: das Pairing-Token im Body ist die Schranke.
+        Token ist 10 Minuten gueltig und einmalig (wird nach Erfolg geloescht).
+
+        Erwartet JSON: {"token": "...", "pubkey": "<64 hex>"}
+        Antwort: {"ok": true, "server": "<server_name>"} oder HTTP-4xx.
+        """
+        url = "/api/ahpt/pair"
+        name = "api:ahpt:pair"
+        requires_auth = False  # Token selbst ist die Auth
+
+        async def post(self, request: web.Request) -> web.Response:
+            hass: HomeAssistant = request.app["hass"]
+            try:
+                body = await request.json()
+            except Exception:
+                return self.json_message("Ungueltiges JSON.", status_code=400)
+
+            token = (body.get("token") or "").strip()
+            pubkey = (body.get("pubkey") or "").strip().lower()
+            if not token or not pubkey:
+                return self.json_message(
+                    "token und pubkey sind Pflicht.", status_code=400
+                )
+            try:
+                pubkey_aus_text(pubkey)
+            except ValueError as exc:
+                return self.json_message(
+                    f"Pubkey ungueltig: {exc}", status_code=400
+                )
+
+            store: dict[str, tuple[str, float]] = (
+                hass.data.get(_PAIR_TOKENS_KEY, {})
             )
-        try:
-            pubkey_aus_text(pubkey)
-        except ValueError as exc:
-            return self.json_message(
-                f"Pubkey ungueltig: {exc}", status_code=400
-            )
+            jetzt = time.monotonic()
+            # Abgelaufene Tokens raeumen
+            tot = [t for t, (_eid, exp) in store.items() if exp < jetzt]
+            for t in tot:
+                store.pop(t, None)
 
-        store: dict[str, tuple[str, float]] = (
-            hass.data.get(_PAIR_TOKENS_KEY, {})
-        )
-        jetzt = time.monotonic()
-        # Abgelaufene Tokens raeumen
-        tot = [t for t, (_eid, exp) in store.items() if exp < jetzt]
-        for t in tot:
-            store.pop(t, None)
+            eintrag = store.get(token)
+            if eintrag is None:
+                return self.json_message(
+                    "Token unbekannt oder abgelaufen.", status_code=403
+                )
+            entry_id, _exp = eintrag
 
-        eintrag = store.get(token)
-        if eintrag is None:
-            return self.json_message(
-                "Token unbekannt oder abgelaufen.", status_code=403
-            )
-        entry_id, _exp = eintrag
+            entry = hass.config_entries.async_get_entry(entry_id)
+            if entry is None:
+                store.pop(token, None)
+                return self.json_message(
+                    "Config-Entry nicht mehr vorhanden.", status_code=410
+                )
 
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None:
+            liste = list(entry.options.get(CONF_CLIENT_PUBKEYS, []))
+            if pubkey not in liste:
+                liste.append(pubkey)
+                hass.config_entries.async_update_entry(
+                    entry,
+                    options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
+                )
+                _LOGGER.info("Auto-Pair: App-Pubkey eingetragen: %s...", pubkey[:16])
+                await hass.config_entries.async_reload(entry.entry_id)
+            else:
+                _LOGGER.info(
+                    "Auto-Pair: Pubkey war schon drin (%s...), nur Token eingeloest.",
+                    pubkey[:16],
+                )
+
+            # Token ist verbraucht
             store.pop(token, None)
-            return self.json_message(
-                "Config-Entry nicht mehr vorhanden.", status_code=410
-            )
 
-        liste = list(entry.options.get(CONF_CLIENT_PUBKEYS, []))
-        if pubkey not in liste:
-            liste.append(pubkey)
-            hass.config_entries.async_update_entry(
-                entry,
-                options={**entry.options, CONF_CLIENT_PUBKEYS: liste},
-            )
-            _LOGGER.info("Auto-Pair: App-Pubkey eingetragen: %s...", pubkey[:16])
-            await hass.config_entries.async_reload(entry.entry_id)
-        else:
-            _LOGGER.info(
-                "Auto-Pair: Pubkey war schon drin (%s...), nur Token eingeloest.",
-                pubkey[:16],
-            )
+            server_name = entry.data.get(CONF_SERVER_NAME,
+                hass.config.location_name or "Home Assistant")
+            return self.json({"ok": True, "server": server_name})
 
-        # Token ist verbraucht
-        store.pop(token, None)
-
-        server_name = entry.data.get(CONF_SERVER_NAME,
-            hass.config.location_name or "Home Assistant")
-        return self.json({"ok": True, "server": server_name})
+    return AhptPairView
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Globale Services einmalig registrieren."""
     hass.data.setdefault(_PAIR_TOKENS_KEY, {})
-    hass.http.register_view(AhptPairView())
+    pair_view_cls = _baue_pair_view()
+    hass.http.register_view(pair_view_cls())
     _register_services(hass)
     return True
 
