@@ -41,15 +41,26 @@ jobs:
              "dist/ahpt-companion-${GITHUB_REF_NAME}.apk"
           ls -la dist/
 
-      - name: Upload APK as workflow artifact
+      - name: SHA-256-Pruefsummen erzeugen
+        working-directory: dist
+        run: |
+          sha256sum *.apk > SHA256SUMS.txt
+          echo "=== SHA256SUMS.txt ==="
+          cat SHA256SUMS.txt
+
+      - name: Upload APK + Pruefsummen als workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ahpt-companion-${{ github.ref_name }}
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
 
-      - name: Attach APK to GitHub release
+      - name: Attach APK + Pruefsummen to GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
