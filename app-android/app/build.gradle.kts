@@ -11,8 +11,8 @@ android {
     applicationId = "de.innobytix.ahpt.companion"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "0.7.7"
+    versionCode = 12
+    versionName = "0.7.8"
   }
 
   signingConfigs {
