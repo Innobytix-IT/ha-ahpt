@@ -30,7 +30,9 @@ object KonfigSpeicher {
             .putString(FELD_URL, k.basisUrl)
             .putString(FELD_PFAD, k.pfad)
             .putString(FELD_BENUTZER, k.benutzer)
-            .putString(FELD_PASSWORT, k.passwort)
+            // Passwort verschluesselt (Android Keystore). Alte
+            // Klartext-Eintraege werden beim Laden migriert.
+            .putString(FELD_PASSWORT, KryptoBox.schuetze(k.passwort))
             .apply()
     }
 
@@ -41,7 +43,7 @@ object KonfigSpeicher {
             basisUrl = url,
             pfad = p.getString(FELD_PFAD, "") ?: "",
             benutzer = p.getString(FELD_BENUTZER, "") ?: "",
-            passwort = p.getString(FELD_PASSWORT, "") ?: "",
+            passwort = KryptoBox.lies(p.getString(FELD_PASSWORT, "")) ?: "",
         )
     }
 

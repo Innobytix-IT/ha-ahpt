@@ -27,16 +27,28 @@ object Schluesselspeicher {
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(DATEI, Context.MODE_PRIVATE)
 
-    /** Liest das Client-Keypair, erzeugt eins beim ersten Aufruf. */
+    /** Liest das Client-Keypair, erzeugt eins beim ersten Aufruf.
+     *
+     * Der private Schluessel liegt verschluesselt (Android Keystore).
+     * Alte Klartext-Eintraege werden beim ersten Laden migriert:
+     * entschluesseln schlaegt fehl -> als Klartext lesen -> sofort
+     * verschluesselt neu schreiben.
+     */
     fun ladeOderErzeuge(ctx: Context): Keypair {
         val p = prefs(ctx)
-        val privatHex = p.getString(FELD_PRIVAT, null)
+        val gespeichert = p.getString(FELD_PRIVAT, null)
+        val privatHex = KryptoBox.lies(gespeichert)
         return if (privatHex != null) {
             val privat = hexZuBytes(privatHex)
+            // Migration: war der gespeicherte Wert noch Klartext, jetzt
+            // verschluesselt neu ablegen.
+            if (gespeichert != null && gespeichert == privatHex) {
+                p.edit().putString(FELD_PRIVAT, KryptoBox.schuetze(privatHex)).apply()
+            }
             Keypair(privat, Dh.oeffentlichZu(privat))
         } else {
             val (privat, oeffentlich) = Dh.schluesselpaar()
-            p.edit().putString(FELD_PRIVAT, bytesZuHex(privat)).apply()
+            p.edit().putString(FELD_PRIVAT, KryptoBox.schuetze(bytesZuHex(privat))).apply()
             Keypair(privat, oeffentlich)
         }
     }
