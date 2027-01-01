@@ -527,9 +527,13 @@ def _register_services(hass: HomeAssistant) -> None:
 
         nachricht = (
             f"{qr_html}\n\n"
-            "**Mit der AHPT-Remote-App scannen oder die URI einfuegen.**\n\n"
-            "Nach dem Scan diese Notification bitte loeschen -- sie enthaelt "
-            "das WebDAV-Passwort und den Agent-Pubkey im Klartext.\n\n"
+            "**Mit der HA-AHPT-App scannen oder die URI einfuegen.**\n\n"
+            "\u26a0\ufe0f **Dieser Code enthaelt dein WebDAV-Passwort im "
+            "Klartext.** Nutze ein App-spezifisches Passwort oder einen "
+            "separaten WebDAV-Benutzer, niemals dein Haupt-Mail-Passwort. "
+            "**Loesche diese Benachrichtigung direkt nach dem Scan** -- wer "
+            "den Code abfotografiert, hat vollen Zugriff auf das WebDAV-Konto "
+            "(bei Mail-Anbietern also auch auf Mails und Dateien).\n\n"
             f"```\n{uri}\n```"
         )
         await hass.services.async_call(
