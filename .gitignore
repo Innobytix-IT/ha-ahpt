@@ -1,0 +1,12 @@
+# Lokale Arbeitsdateien (nicht fuer Veroeffentlichung)
+REDDIT-POST-*.md
+README-NEU.md
+Abgleich_README_Code.md
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Build-Artefakte
+dist/
