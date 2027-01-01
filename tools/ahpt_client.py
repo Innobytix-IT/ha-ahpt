@@ -171,9 +171,15 @@ def sende_noise(inner_nutzlast: dict, timeout: float = 45.0) -> dict:
     privat, _ = keypair_laden()
     agent_pub = pubkey_zu_bytes(env("AHPT_AGENT_PUB"))
 
-    # Zeitstempel ergaenzen (innere Nutzlast)
+    # Marke zuerst -- sie wandert auch ins verschluesselte Innere (an die
+    # Aussenmarke gebunden, damit ein Blob nicht unter neuer Marke replaybar
+    # ist; HA verlangt innere == aeussere Marke).
+    marke = secrets.token_hex(16)
+
+    # Zeitstempel + Marke ergaenzen (innere Nutzlast)
     inner_nutzlast = {
         "ts": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "marke": marke,
         **inner_nutzlast,
     }
 
@@ -184,7 +190,6 @@ def sende_noise(inner_nutzlast: dict, timeout: float = 45.0) -> dict:
     nachricht1 = handshake.schreibe_nachricht1(inner_bytes)
     blob_b64 = base64.b64encode(nachricht1).decode("ascii")
 
-    marke = secrets.token_hex(16)
     umschlag = {
         "v": 1, "marke": marke, "teil": 0, "teile": 1,
         "krypto": "noise-ik",

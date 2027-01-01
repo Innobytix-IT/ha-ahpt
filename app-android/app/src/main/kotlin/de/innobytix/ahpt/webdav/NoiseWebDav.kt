@@ -8,8 +8,9 @@
  *   {"v":1, "marke":"<32hex>", "teil":0, "teile":1, "krypto":"noise-ik",
  *    "nutzlast":{"blob":"<base64>"}}
  *
- * Die innere Nutzlast muss ein JSON-Objekt mit `ts` (ISO 8601 UTC)
- * sein, plus den eigentlichen Feldern (dienst, aktion, daten).
+ * Die innere Nutzlast muss ein JSON-Objekt mit `ts` (ISO 8601 UTC) und
+ * `marke` (== aeussere Marke) sein, plus den eigentlichen Feldern
+ * (dienst, aktion, daten).
  */
 package de.innobytix.ahpt.webdav
 
@@ -72,9 +73,13 @@ object NoiseWebDav {
         }
         val auth = Credentials.basic(konfig.benutzer, konfig.passwort)
 
-        // Innere Nutzlast mit ts, dienst, aktion, daten
+        // Innere Nutzlast mit ts, marke, dienst, aktion, daten.
+        // Die Marke steht bewusst AUCH hier im AEAD-geschuetzten Inneren:
+        // HA verlangt innere == aeussere Marke. Damit laesst sich derselbe
+        // Blob nicht unter einer neuen Aussenmarke erneut einspielen.
         val innere = JSONObject().apply {
             put("ts", Instant.now().toString())  // ISO 8601 UTC "Z"
+            put("marke", marke)
             put("dienst", dienst)
             put("aktion", aktion)
             put("daten", daten)

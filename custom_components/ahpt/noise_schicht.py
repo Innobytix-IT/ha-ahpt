@@ -11,8 +11,19 @@ erfahren):
 
 1. Handshake 1 entschluesselt sich -> wir haben Client-Pubkey (`handshake.rs`)
 2. Client-Pubkey steht in der Whitelist
-3. Innere Nutzlast ist JSON mit `ts` innerhalb -120 s .. +30 s
-4. Marke wurde noch nie gesehen (persistenter Replay-Cache)
+3. Innere (AEAD-geschuetzte) Marke == aeussere Marke
+4. Innere Nutzlast traegt `ts` innerhalb -120 s .. +30 s
+5. Weder sha256(nachricht1) noch die Marke wurde je gesehen (Replay-Cache)
+
+Zu 3 und 5 -- die Dreifach-Absicherung gegen Wiederholung:
+  * Die Marke steckt zusaetzlich IM verschluesselten Blob. Ein Angreifer
+    mit Schreibrecht auf dem Briefkasten kann denselben Blob also nicht
+    unter einer neuen Aussenmarke erneut einspielen, ohne die
+    Entschluesselung zu zerstoeren. Damit ist die Marke eine
+    faelschungssichere Einmal-Kennung.
+  * sha256(nachricht1) ist die kryptografische Identitaet der Nachricht
+    und haelt auch ohne jedes Klartext-Feld.
+  * Das ts-Fenster begrenzt, wie lange eine Marke ueberhaupt leben kann.
 
 SPDX-License-Identifier: AGPL-3.0-or-later
 """
@@ -20,6 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import time
@@ -106,7 +118,18 @@ def entschluessele_anfrage(
     if not isinstance(inneres, dict):
         raise NoiseAbgelehnt("Innere Nutzlast ist kein JSON-Objekt")
 
-    # Schritt 5: ts-Fenster pruefen
+    # Schritt 5: Innenmarke muss mit der Aussenmarke uebereinstimmen.
+    # Die Innenmarke steckt im AEAD-geschuetzten Blob -- ein Angreifer kann
+    # den Blob also nicht unter einer neuen Aussenmarke erneut einspielen,
+    # ohne die Entschluesselung zu zerstoeren.
+    innere_marke = inneres.get("marke")
+    if not isinstance(innere_marke, str) or innere_marke != marke:
+        raise NoiseAbgelehnt(
+            f"Innenmarke ({innere_marke!r}) fehlt oder weicht von der "
+            f"Aussenmarke ({marke!r}) ab"
+        )
+
+    # Schritt 6: ts-Fenster pruefen
     ts_str = inneres.get("ts")
     if not isinstance(ts_str, str):
         raise NoiseAbgelehnt("Feld `ts` fehlt in innerer Nutzlast")
@@ -127,7 +150,19 @@ def entschluessele_anfrage(
             f"ts {ts_str} in der Zukunft ({-alter:.0f} s, max {TS_TOLERANZ_ZUKUNFT:.0f} s)"
         )
 
-    # Schritt 6: Replay-Pruefung ueber den Cache
+    # Schritt 7: Replay-Pruefung. Zwei unabhaengige Kennungen muessen BEIDE
+    # neu sein:
+    #   a) sha256(nachricht1) -- die kryptografische Identitaet der Nachricht.
+    #      Wird vom Empfaenger lokal aus den empfangenen Blob-Bytes berechnet,
+    #      nie uebertragen. Ein byte-identischer Replay ergibt denselben Hash
+    #      und wird abgewiesen, egal unter welchem Dateinamen er ankommt.
+    #   b) die Marke selbst -- billige Redundanz gegen das schlichte
+    #      Wiederhochladen derselben Datei.
+    kennung = hashlib.sha256(nachricht1).hexdigest()
+    if not replay.neu(kennung):
+        raise NoiseAbgelehnt(
+            f"Nachricht (sha256 {kennung[:16]}...) wurde schon einmal gesehen"
+        )
     if not replay.neu(marke):
         raise NoiseAbgelehnt(f"Marke {marke} wurde schon einmal gesehen")
 
