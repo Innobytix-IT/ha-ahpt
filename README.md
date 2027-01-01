@@ -39,6 +39,7 @@ eigener Webspace ...).
 |---|---|
 | Zustand ausgewaehlter Entitaeten abrufen | vorhanden |
 | Ende-zu-Ende-Verschluesselung (Noise IK) | vorhanden, gegen offizielle Testvektoren geprueft |
+| Wiederholungsschutz (Replay-Abwehr) | vorhanden, dreifach: `sha256(nachricht1)`-Kennung, Marke im verschluesselten Inneren (innen == aussen), 120-s-Zeitfenster |
 | Schalten per direktem HA-Dienstaufruf | vorhanden |
 | Explizite Geraete-Auswahl im Setup (nichts ist per Default freigegeben) | vorhanden |
 | Extra-Warnung fuer Schloss / Alarm / Garage bei der Auswahl | vorhanden |
