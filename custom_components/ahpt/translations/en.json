@@ -18,11 +18,25 @@
           "pfad": "Subfolder for AHPT (created if missing)"
         }
       },
+      "modus": {
+        "title": "How should devices be exposed?",
+        "description": "**Pick individual devices** (recommended): only what you deliberately select is reachable. **Mirror a whole dashboard**: more convenient, but then everything on that dashboard is reachable -- including what you add later.",
+        "data": {
+          "modus": "Exposure mode"
+        }
+      },
       "entities": {
         "title": "Select devices",
         "description": "Deliberately pick the entities that should be reachable remotely. **Nothing is exposed by default** -- anything you don't pick here, the app can neither read nor switch. You can change the selection anytime in the settings.",
         "data": {
           "entities": "Entities reachable remotely"
+        }
+      },
+      "dashboard": {
+        "title": "Mirror a dashboard",
+        "description": "Name of the Lovelace dashboard to mirror. The default dashboard is `lovelace`. An additional dashboard uses its URL path (e.g. `lovelace.mobile`). **All devices on this dashboard will be reachable remotely.**",
+        "data": {
+          "dashboard": "Dashboard name"
         }
       },
       "bestaetigung": {
@@ -39,6 +53,7 @@
       "benutzer_leer": "Username is empty.",
       "passwort_leer": "Password is empty.",
       "pfad_nicht_anlegbar": "The given path does not exist and could not be created. Check whether your account has write access there, or pick another path.",
+      "dashboard_leer": "No entities were found under this dashboard name. Check the name (default: `lovelace`) or pick individual devices instead.",
       "unbekannt": "Unexpected error during the connection test. Details are in the HA log."
     },
     "abort": {
@@ -49,9 +64,11 @@
     "step": {
       "init": {
         "title": "AHPT settings",
-        "description": "Adjust the allowed entities, polling cadence and night pause. Cadence values are in seconds; leave both night-pause fields empty to disable the pause.",
+        "description": "Adjust the exposure mode, reachable devices, polling cadence and night pause. In 'individual devices' mode the device selection applies; in 'mirror whole dashboard' mode the dashboard name applies. Cadence values are in seconds; leave both night-pause fields empty to disable the pause.",
         "data": {
-          "entities": "Allowed entities",
+          "modus": "Exposure mode",
+          "dashboard": "Dashboard name (dashboard mode only)",
+          "entities": "Allowed devices (device mode only)",
           "poll_abstand": "Active cadence (s) - minimum 3",
           "poll_abstand_ruhe": "Idle cadence (s) - minimum 3, applied after the inactivity threshold",
           "inaktiv_schwelle": "Switch to idle cadence after X seconds without traffic (0 = off)",

@@ -34,6 +34,15 @@ CONF_BENUTZER: Final = "benutzer"
 CONF_PASSWORT: Final = "passwort"
 CONF_PFAD: Final = "pfad"
 CONF_ENTITIES: Final = "entities"
+# Freigabe-Modus: wie die erreichbaren Entities bestimmt werden.
+#   MODUS_ENTITIES  = explizite Auswahl (Default, sicher): nur was in
+#                     CONF_ENTITIES steht, ist erreichbar.
+#   MODUS_DASHBOARD = ein ganzes Lovelace-Dashboard spiegeln (Komfort,
+#                     exponiert alles darauf -- bewusste Opt-in-Wahl).
+CONF_MODUS: Final = "modus"
+CONF_DASHBOARD: Final = "dashboard"
+MODUS_ENTITIES: Final = "entities"
+MODUS_DASHBOARD: Final = "dashboard"
 CONF_POLL_ABSTAND: Final = "poll_abstand"
 CONF_POLL_ABSTAND_RUHE: Final = "poll_abstand_ruhe"
 CONF_INAKTIV_SCHWELLE: Final = "inaktiv_schwelle"

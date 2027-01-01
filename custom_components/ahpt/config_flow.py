@@ -49,9 +49,11 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_BENUTZER,
+    CONF_DASHBOARD,
     CONF_ENTITIES,
     CONF_HOSTER,
     CONF_INAKTIV_SCHWELLE,
+    CONF_MODUS,
     CONF_NACHT_BIS,
     CONF_NACHT_VON,
     CONF_PASSWORT,
@@ -62,6 +64,8 @@ from .const import (
     DOMAIN,
     HOSTER,
     INAKTIV_SCHWELLE_STANDARD,
+    MODUS_DASHBOARD,
+    MODUS_ENTITIES,
     POLL_ABSTAND_RUHE_STANDARD,
     POLL_ABSTAND_STANDARD,
 )
@@ -113,6 +117,8 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
         self._webdav_url: str = ""
         self._zugang: dict[str, Any] = {}
         self._entities: list[str] = []
+        self._modus: str = MODUS_ENTITIES
+        self._dashboard: str = "lovelace"
 
     # --------------------------------------------------------- Schritt 1
 
@@ -217,7 +223,7 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_PASSWORT: passwort,
                         CONF_PFAD: pfad,
                     }
-                    return await self.async_step_entities()
+                    return await self.async_step_modus()
 
         # URL-Feld ist IMMER sichtbar. Hoster-Presets befuellen es nur
         # mit einem Vorschlag; der Nutzer darf jederzeit abweichen,
@@ -240,7 +246,38 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
-    # --------------------------------------------------------- Schritt 3
+    # --------------------------------------------------------- Schritt 3: Modus
+
+    async def async_step_modus(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Wie werden die erreichbaren Entities bestimmt?
+
+        Default und Empfehlung: explizite Geraete-Auswahl. Alternativ
+        bewusst ein ganzes Dashboard spiegeln (Komfort, exponiert alles
+        darauf -- auch spaetere Ergaenzungen).
+        """
+        if user_input is not None:
+            self._modus = user_input[CONF_MODUS]
+            if self._modus == MODUS_DASHBOARD:
+                return await self.async_step_dashboard()
+            return await self.async_step_entities()
+
+        schema = vol.Schema({
+            vol.Required(CONF_MODUS, default=MODUS_ENTITIES): SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        SelectOptionDict(value=MODUS_ENTITIES, label="Einzelne Geraete auswaehlen (empfohlen)"),
+                        SelectOptionDict(value=MODUS_DASHBOARD, label="Ein ganzes Dashboard spiegeln"),
+                    ],
+                    mode=SelectSelectorMode.LIST,
+                )
+            ),
+        })
+        return self.async_show_form(step_id="modus", data_schema=schema)
+
+    # --------------------------------------------------------- Schritt 3a: Geraete
 
     async def async_step_entities(
         self,
@@ -255,9 +292,6 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._entities = user_input.get(CONF_ENTITIES, [])
             if not self._entities:
-                # Leere Auswahl ist erlaubt (sicherster Zustand), aber
-                # die App kann dann nichts -- wir gehen trotzdem weiter,
-                # der Nutzer kann spaeter im Options-Flow nachlegen.
                 return self._eintrag_anlegen()
             return await self.async_step_bestaetigung()
 
@@ -268,13 +302,53 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
         })
         return self.async_show_form(step_id="entities", data_schema=schema)
 
-    # --------------------------------------------------------- Schritt 4
+    # --------------------------------------------------------- Schritt 3b: Dashboard
+
+    async def async_step_dashboard(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Ein Lovelace-Dashboard als Quelle waehlen (Opt-in, Variante B)."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._dashboard = (user_input.get(CONF_DASHBOARD) or "lovelace").strip()
+            # Resultierende Entities berechnen (Dateisystem -> executor).
+            self._entities = await self._dashboard_entities(self._dashboard)
+            if not self._entities:
+                errors[CONF_DASHBOARD] = "dashboard_leer"
+            else:
+                return await self.async_step_bestaetigung()
+
+        schema = vol.Schema({
+            vol.Optional(CONF_DASHBOARD, default="lovelace"): str,
+        })
+        return self.async_show_form(
+            step_id="dashboard", data_schema=schema, errors=errors,
+        )
+
+    async def _dashboard_entities(self, dashboard: str) -> list[str]:
+        """Liefert die entity_ids, die das genannte Dashboard ergibt."""
+        from .dashboard_bauplan import erzeuge_dashboard_bauplan
+
+        def _bauen() -> dict[str, Any]:
+            return erzeuge_dashboard_bauplan(
+                self.hass, bauplan_version=0, server_name="",
+                dashboard_name=dashboard,
+            )
+        bauplan = await self.hass.async_add_executor_job(_bauen)
+        return sorted((bauplan.get("entities") or {}).keys())
+
+    # --------------------------------------------------------- Schritt 4: Bestaetigung
 
     async def async_step_bestaetigung(
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Zusammenfassung + explizite Bestaetigung, sensible zuerst."""
+        """Zusammenfassung + explizite Bestaetigung, sensible zuerst.
+
+        Gilt fuer beide Modi: der Nutzer sieht immer, was erreichbar
+        wird, bevor er bestaetigt.
+        """
         if user_input is not None:
             return self._eintrag_anlegen()
 
@@ -285,6 +359,12 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
             + "\n".join(f"- {e}" for e in sensibel)
             if sensibel else ""
         )
+        if self._modus == MODUS_DASHBOARD:
+            liste += (
+                f"\n\n(Dashboard `{self._dashboard}` gespiegelt -- auch "
+                "spaeter hinzugefuegte Geraete auf diesem Dashboard werden "
+                "automatisch erreichbar.)"
+            )
         return self.async_show_form(
             step_id="bestaetigung",
             data_schema=vol.Schema({}),
@@ -296,12 +376,16 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     def _eintrag_anlegen(self) -> ConfigFlowResult:
+        optionen: dict[str, Any] = {
+            CONF_MODUS: self._modus,
+            CONF_ENTITIES: self._entities,
+        }
+        if self._modus == MODUS_DASHBOARD:
+            optionen[CONF_DASHBOARD] = self._dashboard
         return self.async_create_entry(
             title=f"AHPT @ {self._zugang[CONF_BENUTZER]}",
             data=self._zugang,
-            # Entities in options (zur Laufzeit aenderbar ohne neues
-            # Passwort). Default-sicher: nur die bewusst gewaehlten.
-            options={CONF_ENTITIES: self._entities},
+            options=optionen,
         )
 
 
@@ -329,6 +413,8 @@ class AHPTOptionsFlow(OptionsFlow):
             return self.async_create_entry(title="", data=neue_optionen)
 
         aktuell_entities = self.config_entry.options.get(CONF_ENTITIES, [])
+        aktuell_modus = self.config_entry.options.get(CONF_MODUS, MODUS_ENTITIES)
+        aktuell_dashboard = self.config_entry.options.get(CONF_DASHBOARD, "lovelace")
         aktuell_aktiv = float(self.config_entry.options.get(
             CONF_POLL_ABSTAND, POLL_ABSTAND_STANDARD,
         ))
@@ -340,6 +426,20 @@ class AHPTOptionsFlow(OptionsFlow):
         ))
         schema = vol.Schema(
             {
+                # Freigabe-Modus: einzelne Geraete (sicher) oder ganzes
+                # Dashboard spiegeln (Komfort, exponiert alles darauf).
+                vol.Optional(CONF_MODUS, default=aktuell_modus): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[
+                            SelectOptionDict(value=MODUS_ENTITIES, label="Einzelne Geraete (empfohlen)"),
+                            SelectOptionDict(value=MODUS_DASHBOARD, label="Ganzes Dashboard spiegeln"),
+                        ],
+                        mode=SelectSelectorMode.LIST,
+                    )
+                ),
+                # Nur fuer den Dashboard-Modus: welches Lovelace-Dashboard.
+                vol.Optional(CONF_DASHBOARD, default=aktuell_dashboard): str,
+                # Nur fuer den Geraete-Modus: die freigegebenen Entities.
                 vol.Optional(CONF_ENTITIES, default=aktuell_entities): EntitySelector(
                     EntitySelectorConfig(
                         # Keine Einschraenkung auf Domains -- jeder

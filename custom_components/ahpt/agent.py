@@ -146,6 +146,10 @@ class AgentKonfig:
     # Phase 4: Bauplan-Daten + Versionszaehler
     bauplan_version: int = 1
     server_name: str = "Home Assistant"
+    # Freigabe-Modus: "entities" (explizite Whitelist, sicher) oder
+    # "dashboard" (ganzes Lovelace-Dashboard spiegeln, Opt-in).
+    modus: str = "entities"
+    dashboard: str = "lovelace"
 
 
 @dataclass(slots=True)
@@ -561,32 +565,51 @@ class AgentLaeufer:
                 self._hass, marke, inner.daten, self._konfig.aliase,
             )
 
-        if inner.aktion == AKTION_BAUPLAN:  # Bauplan aus expliziter Whitelist
-            # Sicherer Default (Issue #5): NUR die im Config/Options-Flow
-            # bewusst ausgewaehlten Entities kommen in die App, nicht das
-            # ganze Dashboard. Nichts ist erreichbar, was der Nutzer nicht
-            # selbst freigegeben hat.
-            from .dashboard_bauplan import erzeuge_bauplan_aus_whitelist
-            bauplan_dict = erzeuge_bauplan_aus_whitelist(
-                self._hass,
-                self._konfig.whitelist,
-                bauplan_version=self._konfig.bauplan_version,
-                server_name=self._konfig.server_name,
-            )
+        if inner.aktion == AKTION_BAUPLAN:  # Bauplan je nach Modus
+            bauplan_dict = self._aktueller_bauplan()
             return beantworte_bauplan(bauplan_dict)
 
         if inner.aktion == AKTION_BAUPLAN_VERSION:  # Phase 4 billiger Check
             return beantworte_bauplan_version(self._konfig.bauplan_version)
 
         if inner.aktion == AKTION_DIREKT:  # Direkter Service-Dispatch
-            # Schranke ist die explizite Whitelist (CONF_ENTITIES), NICHT
-            # das Dashboard. Nur bewusst freigegebene Entities duerfen
-            # geschaltet werden.
+            # Schranke sind die aktuell erreichbaren Entities -- je nach
+            # Modus die explizite Whitelist oder das gespiegelte Dashboard.
             return await beantworte_direkt(
-                self._hass, marke, inner.daten, set(self._konfig.whitelist),
+                self._hass, marke, inner.daten, self._erlaubte_entities(),
             )
 
         return _nutzlast_fehler(f"Aktion `{inner.aktion}` nicht unterstuetzt.")
+
+    def _aktueller_bauplan(self) -> dict[str, Any]:
+        """Bauplan je nach Freigabe-Modus.
+
+        MODUS_DASHBOARD spiegelt ein ganzes Lovelace-Dashboard (Opt-in,
+        auch spaeter hinzugefuegte Geraete kommen automatisch dazu).
+        Sonst (Default, sicher) nur die explizit gewaehlten Entities.
+        """
+        if self._konfig.modus == "dashboard":
+            from .dashboard_bauplan import erzeuge_dashboard_bauplan
+            return erzeuge_dashboard_bauplan(
+                self._hass,
+                bauplan_version=self._konfig.bauplan_version,
+                server_name=self._konfig.server_name,
+                dashboard_name=self._konfig.dashboard,
+            )
+        from .dashboard_bauplan import erzeuge_bauplan_aus_whitelist
+        return erzeuge_bauplan_aus_whitelist(
+            self._hass,
+            self._konfig.whitelist,
+            bauplan_version=self._konfig.bauplan_version,
+            server_name=self._konfig.server_name,
+        )
+
+    def _erlaubte_entities(self) -> set[str]:
+        """Die aktuell erreichbaren entity_ids, passend zum Modus."""
+        if self._konfig.modus == "dashboard":
+            bauplan = self._aktueller_bauplan()
+            return set((bauplan.get("entities") or {}).keys())
+        return set(self._konfig.whitelist)
 
     async def _schreibe_und_loesche(
         self,

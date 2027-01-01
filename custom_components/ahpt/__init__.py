@@ -42,8 +42,10 @@ from .const import (
     CONF_BAUPLAN_VERSION,
     CONF_BENUTZER,
     CONF_CLIENT_PUBKEYS,
+    CONF_DASHBOARD,
     CONF_ENTITIES,
     CONF_KLARTEXT_LESEN_ERLAUBT,
+    CONF_MODUS,
     CONF_PASSWORT,
     CONF_PFAD,
     CONF_POLL_ABSTAND,
@@ -54,6 +56,7 @@ from .const import (
     CONF_SERVER_NAME,
     CONF_WEBDAV_URL,
     DOMAIN,
+    MODUS_ENTITIES,
     POLL_ABSTAND_STANDARD,
     POLL_ABSTAND_RUHE_STANDARD,
     INAKTIV_SCHWELLE_STANDARD,
@@ -235,6 +238,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         server_name=str(
             optionen.get(CONF_SERVER_NAME, hass.config.location_name or "Home Assistant")
         ),
+        # Freigabe-Modus (Default sicher: explizite Whitelist)
+        modus=str(optionen.get(CONF_MODUS, MODUS_ENTITIES)),
+        dashboard=str(optionen.get(CONF_DASHBOARD, "lovelace")),
     )
     laeufer = AgentLaeufer(
         hass=hass,

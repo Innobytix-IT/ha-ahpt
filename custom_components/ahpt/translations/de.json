@@ -18,11 +18,25 @@
           "pfad": "Unterordner fuer AHPT (wird bei Bedarf angelegt)"
         }
       },
+      "modus": {
+        "title": "Wie sollen Geraete freigegeben werden?",
+        "description": "**Einzelne Geraete auswaehlen** (empfohlen): nur was du bewusst anklickst, ist erreichbar. **Ein ganzes Dashboard spiegeln**: bequemer, aber dann ist alles auf diesem Dashboard erreichbar -- auch was du spaeter hinzufuegst.",
+        "data": {
+          "modus": "Freigabe-Modus"
+        }
+      },
       "entities": {
         "title": "Geraete auswaehlen",
         "description": "Waehle bewusst die Entitaeten aus, die von unterwegs erreichbar sein sollen. **Nichts ist per Default freigegeben** -- was du hier nicht auswaehlst, kann die App weder lesen noch schalten. Du kannst die Auswahl spaeter jederzeit in den Einstellungen aendern.",
         "data": {
           "entities": "Von unterwegs erreichbare Entitaeten"
+        }
+      },
+      "dashboard": {
+        "title": "Dashboard spiegeln",
+        "description": "Name des Lovelace-Dashboards, das gespiegelt werden soll. Das Standard-Dashboard heisst `lovelace`. Ein zusaetzliches Dashboard nutzt seinen URL-Pfad (z.B. `lovelace.mobil`). **Alle Geraete auf diesem Dashboard werden von unterwegs erreichbar.**",
+        "data": {
+          "dashboard": "Dashboard-Name"
         }
       },
       "bestaetigung": {
@@ -39,6 +53,7 @@
       "benutzer_leer": "Benutzername fehlt.",
       "passwort_leer": "Passwort fehlt.",
       "pfad_nicht_anlegbar": "Der angegebene Pfad existiert nicht und laesst sich nicht anlegen. Pruefe, ob dein Konto Schreibrechte dort hat, oder waehle einen anderen Pfad.",
+      "dashboard_leer": "Unter diesem Dashboard-Namen wurden keine Entitaeten gefunden. Pruefe den Namen (Standard: `lovelace`) oder waehle stattdessen einzelne Geraete.",
       "unbekannt": "Unerwarteter Fehler beim Verbindungstest. Details stehen im HA-Log."
     },
     "abort": {
@@ -49,9 +64,11 @@
     "step": {
       "init": {
         "title": "AHPT-Einstellungen",
-        "description": "Freigegebene Entities, Polling-Takt und Nachtpause anpassen. Die Takt-Werte sind sekundengenau; beide Nachtpause-Felder leer heisst keine Pause.",
+        "description": "Freigabe-Modus, erreichbare Geraete, Polling-Takt und Nachtpause anpassen. Im Modus 'Einzelne Geraete' zaehlt die Geraete-Auswahl; im Modus 'Ganzes Dashboard spiegeln' der Dashboard-Name. Die Takt-Werte sind sekundengenau; beide Nachtpause-Felder leer heisst keine Pause.",
         "data": {
-          "entities": "Freigegebene Entities",
+          "modus": "Freigabe-Modus",
+          "dashboard": "Dashboard-Name (nur im Dashboard-Modus)",
+          "entities": "Freigegebene Geraete (nur im Geraete-Modus)",
           "poll_abstand": "Aktiv-Takt (s) - mindestens 3",
           "poll_abstand_ruhe": "Ruhe-Takt (s) - mindestens 3, nach der Inaktiv-Schwelle",
           "inaktiv_schwelle": "Wechsel zu Ruhe-Takt nach X Sekunden ohne Verkehr (0 = aus)",

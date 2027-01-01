@@ -65,16 +65,27 @@ Beschreibung findest du im Protokoll-Repository
 
 ## Was von aussen erreichbar ist
 
-Nichts ist per Default freigegeben. Beim Einrichten waehlst du **ausdruecklich
-die Entitaeten aus**, die von unterwegs erreichbar sein sollen. Was du nicht
-auswaehlst, kann die App weder lesen noch schalten. Schloesser, Alarmanlagen
-und Garagentore werden bei der Auswahl gesondert als heikel hervorgehoben.
+Beim Einrichten waehlst du einen von zwei Freigabe-Modi:
 
-Hinweis zur Ehrlichkeit: Eine ausgewaehlte Entity ist mit ihren normalen
+1. **Einzelne Geraete** (Standard, empfohlen): Nichts ist per Default
+   freigegeben. Du waehlst **ausdruecklich die Entitaeten aus**, die
+   erreichbar sein sollen. Was du nicht auswaehlst, kann die App weder lesen
+   noch schalten.
+2. **Ganzes Dashboard spiegeln** (bewusste Opt-in-Wahl): Bequemer, wenn du ein
+   aufgeraeumtes Dashboard hast. Dann ist **alles auf diesem Dashboard**
+   erreichbar -- auch Geraete, die du spaeter hinzufuegst.
+
+In beiden Faellen zeigt das Setup vor dem Abschluss eine Liste aller
+freigegebenen Entitaeten zur Bestaetigung; Schloesser, Alarmanlagen und
+Garagentore werden dabei gesondert als heikel hervorgehoben.
+
+Hinweis zur Ehrlichkeit: Eine freigegebene Entity ist mit ihren normalen
 HA-Diensten erreichbar. Wer z.B. ein `climate.set_temperature`-Geraet
 freigibt, erlaubt der App auch, eine beliebige Temperatur zu setzen. Gib also
 nur frei, was du von unterwegs wirklich brauchst -- besonders bei Schloss,
-Alarm und Garage.
+Alarm und Garage. Der **Einzelgeraete-Modus** ist deshalb der sicherere
+Default; den Dashboard-Modus nimmst du, wenn dir Komfort wichtiger ist und du
+dein Dashboard bewusst pflegst.
 
 ## Was dein WebDAV-Anbieter sieht und was nicht
 
