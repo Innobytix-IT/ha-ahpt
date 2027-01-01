@@ -10,13 +10,24 @@
       },
       "zugang": {
         "title": "Connection to {hoster_name}",
-        "description": "{anleitung}\n\nLink: {link}",
+        "description": "{anleitung}\n\nLink: {link}\n\nNote: use an app-specific password or a separate WebDAV user, never your main mail password -- it ends up in the pairing QR.",
         "data": {
           "webdav_url": "WebDAV URL (full, including base path)",
           "benutzer": "Username",
-          "passwort": "Password",
+          "passwort": "App-specific password",
           "pfad": "Subfolder for AHPT (created if missing)"
         }
+      },
+      "entities": {
+        "title": "Select devices",
+        "description": "Deliberately pick the entities that should be reachable remotely. **Nothing is exposed by default** -- anything you don't pick here, the app can neither read nor switch. You can change the selection anytime in the settings.",
+        "data": {
+          "entities": "Entities reachable remotely"
+        }
+      },
+      "bestaetigung": {
+        "title": "Confirm selection",
+        "description": "These {anzahl} entities will be reachable remotely:\n\n{liste}{sensibel}\n\nContinue to finish setup."
       }
     },
     "error": {

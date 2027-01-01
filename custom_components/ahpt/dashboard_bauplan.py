@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant, State
-from homeassistant.helpers import area_registry, entity_registry
+from homeassistant.helpers import area_registry, device_registry, entity_registry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -303,6 +303,84 @@ def ist_entity_im_bauplan(bauplan: dict[str, Any], entity_id: str) -> bool:
     """Prueft, ob eine entity_id im Bauplan vorkommt.
 
     Wird vom direkten Service-Dispatch benutzt: Nur Entities aus dem
-    Dashboard duerfen vom App-Client geschaltet werden.
+    Bauplan duerfen vom App-Client geschaltet werden.
     """
     return entity_id in (bauplan.get("entities") or {})
+
+
+def erzeuge_bauplan_aus_whitelist(
+    hass: HomeAssistant,
+    whitelist: set[str] | list[str],
+    bauplan_version: int,
+    server_name: str,
+) -> dict[str, Any]:
+    """Baut den Bauplan NUR aus den explizit freigegebenen Entities.
+
+    Das ist der sichere Default (Issue #5): nichts ist erreichbar, bis
+    der Nutzer im Config/Options-Flow Entities bewusst auswaehlt. Jede
+    Entity wird ihrer Area (erst Entity-, dann Device-Registry)
+    zugeordnet, damit die App sie nach Raeumen gruppieren kann.
+
+    Der Dashboard-basierte Bauplan (erzeuge_dashboard_bauplan) bleibt
+    im Code fuer ein spaeteres optionales Komfort-Feature erhalten,
+    wird aber nicht mehr als Default benutzt.
+    """
+    ent_reg = entity_registry.async_get(hass)
+    dev_reg = device_registry.async_get(hass)
+    ar_reg = area_registry.async_get(hass)
+
+    entity_ids_je_area: dict[str, list[str]] = {}
+    entity_ids_ohne_area: list[str] = []
+
+    for entity_id in whitelist:
+        area_id: str | None = None
+        reg = ent_reg.async_get(entity_id)
+        if reg is not None:
+            area_id = reg.area_id
+            if area_id is None and reg.device_id is not None:
+                dev = dev_reg.async_get(reg.device_id)
+                if dev is not None:
+                    area_id = dev.area_id
+        if area_id is not None:
+            entity_ids_je_area.setdefault(area_id, []).append(entity_id)
+        else:
+            entity_ids_ohne_area.append(entity_id)
+
+    def _sort(eid: str) -> str:
+        s = hass.states.get(eid)
+        return (s.attributes.get("friendly_name") or eid).lower() if s else eid
+
+    def _area_name(aid: str) -> str:
+        a = ar_reg.async_get_area(aid)
+        return (a.name if a else aid).lower()
+
+    areas: list[dict[str, Any]] = []
+    for aid in sorted(entity_ids_je_area, key=_area_name):
+        a = ar_reg.async_get_area(aid)
+        areas.append({
+            "id": aid,
+            "name": a.name if a else aid,
+            "icon": (a.icon if a and a.icon else "mdi:home-outline"),
+            "entity_ids": sorted(entity_ids_je_area[aid], key=_sort),
+        })
+    if entity_ids_ohne_area:
+        areas.append({
+            "id": "_ohne",
+            "name": "Sonstige",
+            "icon": "mdi:help-circle-outline",
+            "entity_ids": sorted(entity_ids_ohne_area, key=_sort),
+        })
+
+    entities_dict: dict[str, dict[str, Any]] = {}
+    for a in areas:
+        for eid in a["entity_ids"]:
+            entities_dict[eid] = _entity_dict(hass, eid)
+            entities_dict[eid]["area_id"] = a["id"]
+
+    return {
+        "version": 2,
+        "server_name": server_name,
+        "bauplan_version": str(bauplan_version),
+        "areas": areas,
+        "entities": entities_dict,
+    }

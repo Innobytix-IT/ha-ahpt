@@ -69,6 +69,28 @@ from .webdav import AuthFehler, NetzFehler, PfadFehler, WebDAVFehler, WebDAVKlie
 
 _LOGGER = logging.getLogger(__name__)
 
+# Domains/Device-Classes, deren Fernsteuerung besonders heikel ist.
+# Werden dem Nutzer bei der Auswahl gesondert angezeigt.
+_SENSIBLE_DOMAINS: frozenset[str] = frozenset({"lock", "alarm_control_panel"})
+_SENSIBLE_COVER_CLASSES: frozenset[str] = frozenset({"garage", "door", "gate"})
+
+
+def _ist_sensibel(hass, entity_id: str) -> bool:
+    """True, wenn die Fernsteuerung dieser Entity besonders heikel ist."""
+    domain = entity_id.split(".", 1)[0] if "." in entity_id else ""
+    if domain in _SENSIBLE_DOMAINS:
+        return True
+    if domain == "cover":
+        state = hass.states.get(entity_id)
+        dc = state.attributes.get("device_class") if state else None
+        if dc in _SENSIBLE_COVER_CLASSES:
+            return True
+    return False
+
+
+def _sensible_liste(hass, entity_ids: list[str]) -> list[str]:
+    return [e for e in entity_ids if _ist_sensibel(hass, e)]
+
 
 class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
     """Config-Flow in zwei Schritten."""
@@ -89,6 +111,8 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._hoster: str | None = None
         self._webdav_url: str = ""
+        self._zugang: dict[str, Any] = {}
+        self._entities: list[str] = []
 
     # --------------------------------------------------------- Schritt 1
 
@@ -185,20 +209,15 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not errors:
                     await self.async_set_unique_id(f"{url}#{benutzer}#{pfad}")
                     self._abort_if_unique_id_configured()
-                    return self.async_create_entry(
-                        title=f"AHPT @ {benutzer}",
-                        data={
-                            CONF_HOSTER: self._hoster,
-                            CONF_WEBDAV_URL: url,
-                            CONF_BENUTZER: benutzer,
-                            CONF_PASSWORT: passwort,
-                            CONF_PFAD: pfad,
-                        },
-                        # Entities werden NICHT in data gespeichert,
-                        # sondern in options -- so koennen sie zur
-                        # Laufzeit ohne neues Passwort geaendert werden.
-                        options={CONF_ENTITIES: []},
-                    )
+                    # Zugang merken, dann zur bewussten Entity-Auswahl.
+                    self._zugang = {
+                        CONF_HOSTER: self._hoster,
+                        CONF_WEBDAV_URL: url,
+                        CONF_BENUTZER: benutzer,
+                        CONF_PASSWORT: passwort,
+                        CONF_PFAD: pfad,
+                    }
+                    return await self.async_step_entities()
 
         # URL-Feld ist IMMER sichtbar. Hoster-Presets befuellen es nur
         # mit einem Vorschlag; der Nutzer darf jederzeit abweichen,
@@ -219,6 +238,70 @@ class AHPTConfigFlow(ConfigFlow, domain=DOMAIN):
                 "anleitung": eintrag["anleitung"],
                 "link": eintrag["link"] or "",
             },
+        )
+
+    # --------------------------------------------------------- Schritt 3
+
+    async def async_step_entities(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Bewusste Auswahl der von unterwegs erreichbaren Entities.
+
+        Default ist leer: nichts ist erreichbar, bis der Nutzer hier
+        aktiv etwas auswaehlt (Issue #5). Was nicht ausgewaehlt wird,
+        kann die App weder lesen noch schalten.
+        """
+        if user_input is not None:
+            self._entities = user_input.get(CONF_ENTITIES, [])
+            if not self._entities:
+                # Leere Auswahl ist erlaubt (sicherster Zustand), aber
+                # die App kann dann nichts -- wir gehen trotzdem weiter,
+                # der Nutzer kann spaeter im Options-Flow nachlegen.
+                return self._eintrag_anlegen()
+            return await self.async_step_bestaetigung()
+
+        schema = vol.Schema({
+            vol.Optional(CONF_ENTITIES, default=[]): EntitySelector(
+                EntitySelectorConfig(multiple=True)
+            ),
+        })
+        return self.async_show_form(step_id="entities", data_schema=schema)
+
+    # --------------------------------------------------------- Schritt 4
+
+    async def async_step_bestaetigung(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Zusammenfassung + explizite Bestaetigung, sensible zuerst."""
+        if user_input is not None:
+            return self._eintrag_anlegen()
+
+        sensibel = _sensible_liste(self.hass, self._entities)
+        liste = "\n".join(f"- {e}" for e in self._entities)
+        sensibel_text = (
+            "\n\n\u26a0\ufe0f Darunter besonders heikel (Schloss/Alarm/Tor):\n"
+            + "\n".join(f"- {e}" for e in sensibel)
+            if sensibel else ""
+        )
+        return self.async_show_form(
+            step_id="bestaetigung",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "anzahl": str(len(self._entities)),
+                "liste": liste,
+                "sensibel": sensibel_text,
+            },
+        )
+
+    def _eintrag_anlegen(self) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title=f"AHPT @ {self._zugang[CONF_BENUTZER]}",
+            data=self._zugang,
+            # Entities in options (zur Laufzeit aenderbar ohne neues
+            # Passwort). Default-sicher: nur die bewusst gewaehlten.
+            options={CONF_ENTITIES: self._entities},
         )
 
 

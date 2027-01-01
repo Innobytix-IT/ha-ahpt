@@ -10,13 +10,24 @@
       },
       "zugang": {
         "title": "Verbindung zu {hoster_name}",
-        "description": "{anleitung}\n\nLink: {link}",
+        "description": "{anleitung}\n\nLink: {link}\n\nHinweis: Nutze ein App-spezifisches Passwort oder einen separaten WebDAV-Benutzer, niemals dein Haupt-Mail-Passwort -- es landet im Pairing-QR.",
         "data": {
           "webdav_url": "WebDAV-URL (vollstaendig, inklusive Pfad-Basis)",
           "benutzer": "Benutzername",
-          "passwort": "Passwort",
+          "passwort": "App-spezifisches Passwort",
           "pfad": "Unterordner fuer AHPT (wird bei Bedarf angelegt)"
         }
+      },
+      "entities": {
+        "title": "Geraete auswaehlen",
+        "description": "Waehle bewusst die Entitaeten aus, die von unterwegs erreichbar sein sollen. **Nichts ist per Default freigegeben** -- was du hier nicht auswaehlst, kann die App weder lesen noch schalten. Du kannst die Auswahl spaeter jederzeit in den Einstellungen aendern.",
+        "data": {
+          "entities": "Von unterwegs erreichbare Entitaeten"
+        }
+      },
+      "bestaetigung": {
+        "title": "Auswahl bestaetigen",
+        "description": "Diese {anzahl} Entitaeten werden von unterwegs erreichbar sein:\n\n{liste}{sensibel}\n\nWeiter, um die Einrichtung abzuschliessen."
       }
     },
     "error": {

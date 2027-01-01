@@ -561,13 +561,15 @@ class AgentLaeufer:
                 self._hass, marke, inner.daten, self._konfig.aliase,
             )
 
-        if inner.aktion == AKTION_BAUPLAN:  # Dashboard-basierter Bauplan
-            # Lies das aktuelle Lovelace-Dashboard und spiegele es.
-            # Keine Whitelist, keine Aliase -- alles was der Nutzer im
-            # HA-Dashboard sieht, kommt auch in die App.
-            from .dashboard_bauplan import erzeuge_dashboard_bauplan
-            bauplan_dict = erzeuge_dashboard_bauplan(
+        if inner.aktion == AKTION_BAUPLAN:  # Bauplan aus expliziter Whitelist
+            # Sicherer Default (Issue #5): NUR die im Config/Options-Flow
+            # bewusst ausgewaehlten Entities kommen in die App, nicht das
+            # ganze Dashboard. Nichts ist erreichbar, was der Nutzer nicht
+            # selbst freigegeben hat.
+            from .dashboard_bauplan import erzeuge_bauplan_aus_whitelist
+            bauplan_dict = erzeuge_bauplan_aus_whitelist(
                 self._hass,
+                self._konfig.whitelist,
                 bauplan_version=self._konfig.bauplan_version,
                 server_name=self._konfig.server_name,
             )
@@ -577,18 +579,11 @@ class AgentLaeufer:
             return beantworte_bauplan_version(self._konfig.bauplan_version)
 
         if inner.aktion == AKTION_DIREKT:  # Direkter Service-Dispatch
-            # Aktuellen Bauplan generieren, um die erlaubten Entities
-            # zu wissen. Ohne diese Schranke koennte die App beliebige
-            # Entities ansprechen.
-            from .dashboard_bauplan import erzeuge_dashboard_bauplan
-            bauplan = erzeuge_dashboard_bauplan(
-                self._hass,
-                bauplan_version=self._konfig.bauplan_version,
-                server_name=self._konfig.server_name,
-            )
-            erlaubte: set[str] = set((bauplan.get("entities") or {}).keys())
+            # Schranke ist die explizite Whitelist (CONF_ENTITIES), NICHT
+            # das Dashboard. Nur bewusst freigegebene Entities duerfen
+            # geschaltet werden.
             return await beantworte_direkt(
-                self._hass, marke, inner.daten, erlaubte,
+                self._hass, marke, inner.daten, set(self._konfig.whitelist),
             )
 
         return _nutzlast_fehler(f"Aktion `{inner.aktion}` nicht unterstuetzt.")
